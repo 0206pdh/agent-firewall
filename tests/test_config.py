@@ -48,7 +48,7 @@ def test_policy_sources_and_principals():
     assert cfg.policy.principals == {"user": ["me@corp.example"]}
     assert cfg.policy.source_label("mail__read_inbox") == Label(Integrity.UNTRUSTED, Readers.of("user"))
     assert cfg.policy.source_label("mail__send_email") == Label(Integrity.TRUSTED, Readers.public())
-    assert "sinks" in cfg.policy.raw
+    assert "mail__send_email" in cfg.policy.sinks.sinks
 
 
 def test_policy_from_separate_file(tmp_path):
@@ -69,7 +69,7 @@ def test_policy_from_separate_file(tmp_path):
         (with_(version=2), "version"),
         (with_(audit=None), "필수 항목"),
         (with_(extra=1), "알 수 없는 항목"),
-        (with_(mode="enforce"), "mode"),
+        (with_(mode="block"), "mode"),
         (with_(upstreams={}), "하나 이상"),
         (with_(upstreams={"my__mail": {"command": "x"}}), "__"),
         (with_(upstreams={"firewall": {"command": "x"}}), "예약"),
@@ -83,6 +83,13 @@ def test_policy_from_separate_file(tmp_path):
         (with_(policy={"sources": {"web__fetch": {"integrity": "trusted", "readers": "public"}}}), "없는 서버"),
         (with_(policy={"sources": {"mail__x": {"integrity": "ok", "readers": "public"}}}), "integrity"),
         (with_(policy={"principals": {"user": "me@corp.example"}}), "principals"),
+        (with_(policy={"sinks": {"web__post": {}}}), "없는 서버"),
+        (with_(policy={"sinks": {"mail__send_email": {"on_violation": "deny"}}}), "on_violation"),
+        (with_(policy={"sinks": {"mail__send_email": {"args": {"to": {"require_integrity": "untrusted"}}}}}), "trusted"),
+        (with_(policy={"sinks": {"mail__send_email": {"args": {"body": {"require_readers_include": "to"}}}}}), "arg"),
+        (with_(policy={"sinks": {"mail__send_email": {"args": {"to": {"require_magic": True}}}}}), "알 수 없는 규칙"),
+        (with_(policy={"sinks": {"mail__send_email": {"extra": 1}}}), "알 수 없는 항목"),
+        (with_(policy={"defaults": {"sink": {"on_violation": "allow"}}}), "on_violation"),
     ],
 )
 def test_invalid_config_rejected(data, message):

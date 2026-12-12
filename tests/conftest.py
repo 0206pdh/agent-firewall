@@ -44,3 +44,30 @@ def proxy_config_path(tmp_path: Path) -> Path:
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     return path
+
+
+MAIL_POLICY = ROOT / "examples" / "policies" / "mail.yaml"
+
+
+def write_mail_config(tmp_path: Path, mode: str) -> Path:
+    """예시 메일 정책(examples/policies/mail.yaml)을 쓰는 설정 파일."""
+    data = {
+        "version": 1,
+        "upstreams": {"mail": {"command": sys.executable, "args": [str(FAKE_MAIL)]}},
+        "audit": {"path": "audit.jsonl"},
+        "mode": mode,
+        "policy": str(MAIL_POLICY),
+    }
+    path = tmp_path / f"config-{mode}.yaml"
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def enforce_config_path(tmp_path: Path) -> Path:
+    return write_mail_config(tmp_path, "enforce")
+
+
+@pytest.fixture
+def monitor_policy_config_path(tmp_path: Path) -> Path:
+    return write_mail_config(tmp_path, "monitor")
