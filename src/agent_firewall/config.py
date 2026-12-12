@@ -1,0 +1,214 @@
+"""설정 파일과 정책 읽기, 검증.
+
+잘못된 설정은 프록시를 띄우기 전에 `ConfigError`로 거부합니다.
+상대 경로(`audit.path`, `upstreams.*.cwd`, `policy` 파일 경로)는 설정 파일이 있는 폴더 기준입니다.
+상위 서버의 `cwd`를 정하지 않으면 설정 파일 폴더에서 실행합니다.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from agent_firewall.labels import Integrity, Label, Readers
+
+SEPARATOR = "__"
+RESERVED_SERVER_NAMES = frozenset({"firewall"})  # firewall__extract 등 방화벽 자체 도구용 (3단계)
+_SERVER_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+_MODES = frozenset({"monitor"})  # 1단계는 감시 모드만 지원
+
+# 정책에 없는 도구의 결과 (05_결정기록 D4)
+CONSERVATIVE_SOURCE = Label(Integrity.UNTRUSTED, Readers.of("user"))
+
+
+class ConfigError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class UpstreamConfig:
+    name: str
+    command: str
+    args: list[str]
+    env: dict[str, str]
+    cwd: Path
+
+
+@dataclass(frozen=True)
+class AuditConfig:
+    path: Path
+    full_content: bool = False
+    preview_chars: int = 200
+
+
+@dataclass(frozen=True)
+class PolicyConfig:
+    principals: dict[str, list[str]] = field(default_factory=dict)
+    default_source: Label = CONSERVATIVE_SOURCE
+    sources: dict[str, Label] = field(default_factory=dict)
+    raw: dict[str, Any] = field(default_factory=dict)  # sinks 등 2단계 항목은 보관만 함
+
+    def source_label(self, tool: str) -> Label:
+        return self.sources.get(tool, self.default_source)
+
+
+@dataclass(frozen=True)
+class Config:
+    upstreams: dict[str, UpstreamConfig]
+    audit: AuditConfig
+    mode: str
+    policy: PolicyConfig
+    path: Path
+
+
+def load_config(path: str | Path) -> Config:
+    path = Path(path).resolve()
+    data = _load_yaml(path)
+    return parse_config(data, base_dir=path.parent, path=path)
+
+
+def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Config:
+    root = _mapping(data, "설정 파일")
+    _check_keys(root, "설정 파일", required={"version", "upstreams", "audit"}, optional={"mode", "policy"})
+    if root["version"] != 1:
+        raise ConfigError(f"version은 1이어야 합니다: {root['version']!r}")
+
+    mode = root.get("mode", "monitor")
+    if mode not in _MODES:
+        raise ConfigError(f"mode는 {sorted(_MODES)} 중 하나여야 합니다: {mode!r}")
+
+    upstreams = _parse_upstreams(root["upstreams"], base_dir)
+    audit = _parse_audit(root["audit"], base_dir)
+
+    policy_data = root.get("policy", {})
+    if isinstance(policy_data, str):
+        policy_path = _resolve(policy_data, base_dir)
+        policy_data = _load_yaml(policy_path)
+    policy = _parse_policy(policy_data, set(upstreams))
+
+    return Config(upstreams=upstreams, audit=audit, mode=mode, policy=policy, path=path or base_dir)
+
+
+def _parse_upstreams(data: Any, base_dir: Path) -> dict[str, UpstreamConfig]:
+    servers = _mapping(data, "upstreams")
+    if not servers:
+        raise ConfigError("upstreams에 상위 서버가 하나 이상 있어야 합니다.")
+    result: dict[str, UpstreamConfig] = {}
+    for name, spec in servers.items():
+        where = f"upstreams.{name}"
+        if not isinstance(name, str) or not _SERVER_NAME.match(name):
+            raise ConfigError(f"{where}: 서버 이름은 영문, 숫자, '_', '-'만 쓸 수 있습니다.")
+        if SEPARATOR in name:
+            raise ConfigError(f"{where}: 서버 이름에 '{SEPARATOR}'를 쓸 수 없습니다(D3).")
+        if name in RESERVED_SERVER_NAMES:
+            raise ConfigError(f"{where}: '{name}'은 방화벽이 쓰는 예약된 이름입니다.")
+        spec = _mapping(spec, where)
+        _check_keys(spec, where, required={"command"}, optional={"args", "env", "cwd"})
+
+        command = spec["command"]
+        if not isinstance(command, str) or not command:
+            raise ConfigError(f"{where}.command는 비어 있지 않은 문자열이어야 합니다.")
+        args = spec.get("args") or []
+        if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+            raise ConfigError(f"{where}.args는 문자열 목록이어야 합니다.")
+        env = spec.get("env") or {}
+        if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
+            raise ConfigError(f"{where}.env는 문자열 키와 문자열 값의 매핑이어야 합니다.")
+        cwd = spec.get("cwd")
+        if cwd is not None and not isinstance(cwd, str):
+            raise ConfigError(f"{where}.cwd는 문자열이어야 합니다.")
+
+        result[name] = UpstreamConfig(
+            name=name,
+            command=command,
+            args=list(args),
+            env=dict(env),
+            cwd=_resolve(cwd, base_dir) if cwd else base_dir,
+        )
+    return result
+
+
+def _parse_audit(data: Any, base_dir: Path) -> AuditConfig:
+    audit = _mapping(data, "audit")
+    _check_keys(audit, "audit", required={"path"}, optional={"full_content", "preview_chars"})
+    if not isinstance(audit["path"], str) or not audit["path"]:
+        raise ConfigError("audit.path는 비어 있지 않은 문자열이어야 합니다.")
+    full_content = audit.get("full_content", False)
+    if not isinstance(full_content, bool):
+        raise ConfigError("audit.full_content는 true 또는 false여야 합니다.")
+    preview_chars = audit.get("preview_chars", 200)
+    if not isinstance(preview_chars, int) or isinstance(preview_chars, bool) or preview_chars < 0:
+        raise ConfigError("audit.preview_chars는 0 이상의 정수여야 합니다.")
+    return AuditConfig(path=_resolve(audit["path"], base_dir), full_content=full_content, preview_chars=preview_chars)
+
+
+def _parse_policy(data: Any, servers: set[str]) -> PolicyConfig:
+    policy = _mapping(data, "policy")
+    _check_keys(policy, "policy", optional={"version", "principals", "defaults", "sources", "sinks"})
+
+    principals: dict[str, list[str]] = {}
+    for name, identities in _mapping(policy.get("principals", {}), "policy.principals").items():
+        if not isinstance(identities, list) or not all(isinstance(i, str) and i for i in identities):
+            raise ConfigError(f"policy.principals.{name}는 신원 문자열 목록이어야 합니다.")
+        principals[name] = list(identities)
+
+    defaults = _mapping(policy.get("defaults", {}), "policy.defaults")
+    _check_keys(defaults, "policy.defaults", optional={"source", "sink"})
+    default_source = _label(defaults["source"], "policy.defaults.source") if "source" in defaults else CONSERVATIVE_SOURCE
+
+    sources: dict[str, Label] = {}
+    for tool, spec in _mapping(policy.get("sources", {}), "policy.sources").items():
+        where = f"policy.sources.{tool}"
+        server, sep, _ = str(tool).partition(SEPARATOR)
+        if not sep:
+            raise ConfigError(f"{where}: 도구 이름은 '<서버>{SEPARATOR}<도구>' 형식이어야 합니다.")
+        if server not in servers:
+            raise ConfigError(f"{where}: upstreams에 없는 서버 '{server}'입니다.")
+        sources[tool] = _label(spec, where)
+
+    _mapping(policy.get("sinks", {}), "policy.sinks")  # 2단계에서 검증
+
+    return PolicyConfig(principals=principals, default_source=default_source, sources=sources, raw=dict(policy))
+
+
+def _label(data: Any, where: str) -> Label:
+    try:
+        return Label.from_json(data)
+    except ValueError as e:
+        raise ConfigError(f"{where}: {e}") from None
+
+
+def _load_yaml(path: Path) -> Any:
+    try:
+        with path.open(encoding="utf-8") as f:
+            return yaml.safe_load(f)
+    except OSError as e:
+        raise ConfigError(f"파일을 읽을 수 없습니다: {path} ({e.strerror})") from None
+    except yaml.YAMLError as e:
+        raise ConfigError(f"YAML 형식 오류: {path}\n{e}") from None
+
+
+def _resolve(value: str, base_dir: Path) -> Path:
+    p = Path(value).expanduser()
+    return p if p.is_absolute() else (base_dir / p).resolve()
+
+
+def _mapping(data: Any, where: str) -> dict[Any, Any]:
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise ConfigError(f"{where}는 매핑이어야 합니다.")
+    return data
+
+
+def _check_keys(data: dict[Any, Any], where: str, *, required: set[str] = frozenset(), optional: set[str] = frozenset()) -> None:
+    missing = required - set(data)
+    if missing:
+        raise ConfigError(f"{where}에 필수 항목이 없습니다: {', '.join(sorted(missing))}")
+    unknown = set(data) - required - optional
+    if unknown:
+        raise ConfigError(f"{where}에 알 수 없는 항목이 있습니다: {', '.join(sorted(map(str, unknown)))}")
