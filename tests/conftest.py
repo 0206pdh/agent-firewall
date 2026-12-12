@@ -11,6 +11,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 FAKE_MAIL = ROOT / "examples" / "servers" / "fake_mail.py"
+FAKE_CALENDAR = ROOT / "examples" / "servers" / "fake_calendar.py"
 
 
 def load_fake_mail() -> ModuleType:
@@ -49,16 +50,20 @@ def proxy_config_path(tmp_path: Path) -> Path:
 MAIL_POLICY = ROOT / "examples" / "policies" / "mail.yaml"
 
 
-def write_mail_config(tmp_path: Path, mode: str) -> Path:
-    """예시 메일 정책(examples/policies/mail.yaml)을 쓰는 설정 파일."""
+def write_mail_config(tmp_path: Path, mode: str, handles: bool = False) -> Path:
+    """예시 정책(examples/policies/mail.yaml)으로 가짜 메일, 캘린더 서버를 중계하는 설정 파일."""
     data = {
         "version": 1,
-        "upstreams": {"mail": {"command": sys.executable, "args": [str(FAKE_MAIL)]}},
+        "upstreams": {
+            "mail": {"command": sys.executable, "args": [str(FAKE_MAIL)]},
+            "calendar": {"command": sys.executable, "args": [str(FAKE_CALENDAR)]},
+        },
         "audit": {"path": "audit.jsonl"},
         "mode": mode,
         "policy": str(MAIL_POLICY),
+        "handles": {"enabled": handles},
     }
-    path = tmp_path / f"config-{mode}.yaml"
+    path = tmp_path / f"config-{mode}{'-handles' if handles else ''}.yaml"
     path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     return path
 
@@ -71,3 +76,8 @@ def enforce_config_path(tmp_path: Path) -> Path:
 @pytest.fixture
 def monitor_policy_config_path(tmp_path: Path) -> Path:
     return write_mail_config(tmp_path, "monitor")
+
+
+@pytest.fixture
+def handles_config_path(tmp_path: Path) -> Path:
+    return write_mail_config(tmp_path, "enforce", handles=True)

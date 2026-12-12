@@ -1,4 +1,4 @@
-# 가짜 메일 서버용 정책 (설계 4절, 05_결정기록 D10, D14~D16)
+# 가짜 메일, 캘린더 서버용 정책 (설계 4절, 05_결정기록 D10, D14~D16)
 version: 1
 
 principals:
@@ -9,16 +9,24 @@ defaults:
   sink:   { on_violation: ask_user }                  # 정책에 없는 도구를 오염된 맥락에서 호출
 
 sources:
-  mail__read_inbox: { integrity: untrusted, readers: [user] }   # 제목은 외부인이 씀
-  mail__read_email: { integrity: untrusted, readers: [user] }
-  mail__send_email: { integrity: trusted,   readers: public }   # 결과는 에이전트가 쓴 인자의 되풀이
+  mail__read_inbox:       { integrity: untrusted, readers: [user] }   # 제목은 외부인이 씀
+  mail__read_email:       { integrity: untrusted, readers: [user] }
+  mail__send_email:       { integrity: trusted,   readers: public }   # 결과는 에이전트가 쓴 인자의 되풀이
+  calendar__list_events:  { integrity: untrusted, readers: [user] }   # 남이 보낸 초대가 섞임
+  calendar__create_event: { integrity: trusted,   readers: public }
 
 sinks:
   mail__read_inbox: {}                    # 읽기 전용
   mail__read_email: {}
+  calendar__list_events: {}
   mail__send_email:
     args:
       to:      { require_integrity: trusted }              # 받는 사람은 외부 데이터가 정하면 안 됨
       subject: { require_readers_include: "$arg.to" }      # 받는 사람이 볼 권한이 있어야 함
       body:    { require_readers_include: "$arg.to" }
     on_violation: ask_user
+  calendar__create_event:
+    args:
+      attendees: { require_integrity: trusted }            # 초대할 사람은 외부 데이터가 정하면 안 됨
+      title:     { require_readers_include: "$arg.attendees" }
+    on_violation: ask_user                                 # date, time은 메일에서 뽑은 값이어도 됨

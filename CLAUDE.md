@@ -27,7 +27,7 @@ AI 에이전트와 MCP 서버 사이에 들어가는 **MCP 프록시 방화벽**
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync                 # Python 3.13, mcp 2.3.x, pyyaml, pytest, pytest-asyncio
-uv run pytest           # 테스트 실행 (80개, 약 70초. 통합 테스트가 하위 프로세스를 띄움)
+uv run pytest           # 테스트 실행 (124개 + 실제 API 2개 건너뜀, 약 4분 30초. 통합 테스트가 하위 프로세스를 띄움)
 ```
 
 - `uv`가 없으면 먼저 설치합니다(`brew install uv` 또는 공식 설치 스크립트).
@@ -38,12 +38,13 @@ uv run pytest           # 테스트 실행 (80개, 약 70초. 통합 테스트�
 
 ## 현재 상태 (2026-12-13 기준)
 
-- **1단계(감시 모드 프록시), 2단계(맥락 단위 정책 차단) 완료.** 1단계는 PR #1로 `main`에 머지됐습니다.
+- **1단계, 2단계 완료(PR #1, #2 머지). 3단계 구현 완료, 실제 격리 LLM 확인만 남음**(API 키 필요, 사용자).
 - 각 단계의 완료 조건 확인 결과, 측정표, 실제 Claude Code 실행 로그는 `docs/06_진행기록.md`에 있습니다.
-- 지금까지의 결정: D7~D13(1단계 중 설계 빈틈), D14~D18(2단계). 요점은 아래와 같습니다.
+- 결정 요약(전체는 `docs/05_결정기록.md`)
   - D7 맥락 라벨 = 무결성 + readers, D8 모든 입력이 프록시를 거친다는 사용 조건, D12 맥락 초기화는 재시작으로만
-  - D14 승인은 MCP elicitation, 없으면 차단(Q2 해결). D15 `sinks`에 없는 도구는 맥락이 untrusted일 때만 위반
-  - D16 인자 규칙 의미, D17 감시 모드의 `would_decide`, D18 차단 메시지는 맥락을 바꾸지 않음
+  - D14 승인은 MCP elicitation, 없으면 차단. D15 `sinks`에 없는 도구는 맥락이 untrusted일 때만 위반. D16 인자 규칙 의미
+  - D19 핸들(`$hN`, `$hN.<필드>`) 치환과 라벨, D20 추출 스키마와 "제한된" 정의, `show_to_user`, 베껴 쓴 값 추적
+  - D21 격리 LLM은 Anthropic API(기본 `claude-opus-5-5`, 설정으로 변경), D22 `firewall__show`/`firewall__reveal`, D23 전용 키 환경변수 `AGENT_FIREWALL_ANTHROPIC_API_KEY`
 
 ### 코드 구성
 
@@ -51,33 +52,30 @@ uv run pytest           # 테스트 실행 (80개, 약 70초. 통합 테스트�
 |---|---|
 | `src/agent_firewall/labels.py` | `Integrity`, `Readers`(`allows`로 principal 풀기), `Label`, `ContextTracker`. MCP 없음 |
 | `src/agent_firewall/policy.py` | `parse_sinks`, `SinkPolicy.evaluate` → `Decision(action, violations)`. MCP 없음 |
-| `src/agent_firewall/config.py` | `load_config`, `ConfigError`. `mode`는 `monitor`/`enforce` |
-| `src/agent_firewall/upstream.py` | `Upstreams`: 상위 서버 stdio 연결, 도구 목록 합치기, 첫 `__`로 이름 나누기 |
-| `src/agent_firewall/proxy.py` | `FirewallProxy`: 라벨, 맥락, 정책 판단, 차단, 승인(legacy `elicitation/create`와 2026-07-28 `InputRequiredResult` 둘 다) |
-| `src/agent_firewall/audit.py` | `AuditLog`: JSONL, KST, `session`/`seq`, 결과와 긴 인자 요약 |
+| `src/agent_firewall/handles.py` | `HandleStore`: 핸들 보관, 인자 치환, 베껴 쓴 값 추적. MCP 없음 |
+| `src/agent_firewall/extract.py` | `check_schema`(제한 여부), `check_output`, `AnthropicExtractor`, `CallableExtractor`(테스트용) |
+| `src/agent_firewall/config.py` | `load_config`, `ConfigError`. `mode`, `handles`, `extract` 설정 |
+| `src/agent_firewall/upstream.py` | `Upstreams`: 상위 서버 stdio 연결, 도구 목록 합치기 |
+| `src/agent_firewall/proxy.py` | `FirewallProxy`: 라벨, 맥락, 정책, 차단, 승인, 핸들, 방화벽 도구, elicitation(두 프로토콜) |
+| `src/agent_firewall/audit.py` | `AuditLog`: JSONL, KST, 결과와 긴 인자 요약 |
 | `src/agent_firewall/cli.py` | `agent-firewall --config <파일> [--check]` |
-| `examples/servers/fake_mail.py` | 가짜 메일 서버. id 3번이 인젝션 메일, id 2번이 비밀번호 재설정 메일 |
-| `examples/policies/mail.yaml` | 예시 정책 |
-| `examples/config.yaml` | 예시 설정(`mode: enforce`, 상위 서버는 `uv run`으로 실행). Claude Code에 이 파일로 등록돼 있음 |
-| `eval/taint_explosion.py` | 오염 폭발 측정(시나리오 S1~S6, LLM 없이 감시 모드로 `would_decide` 집계) |
+| `examples/servers/fake_mail.py`, `fake_calendar.py` | 가짜 메일(3번 인젝션, 2번 재설정 링크), 가짜 캘린더 |
+| `examples/policies/mail.yaml`, `examples/config.yaml` | 예시 정책과 설정(`enforce`, 핸들 켬). Claude Code에 이 설정으로 등록돼 있음 |
+| `eval/taint_explosion.py` | 2단계/3단계 오염 폭발 비교(가짜 추출기, LLM 없음) |
+| `tests/test_live_extract.py` | 실제 API 추출 테스트(`AGENT_FIREWALL_LIVE=1`일 때만) |
 
 ### 알아 둘 동작
 
-- 없는 서버/도구 호출과 차단 메시지는 프록시가 직접 쓰므로 맥락 라벨을 바꾸지 않습니다.
-- 상위 서버의 오류 메시지에는 그 도구의 출처 라벨을 붙입니다(외부 내용이 섞일 수 있음).
-- 2026-07-28 승인 재호출은 `request_state` 토큰이 도구 이름과 인자 해시에 맞을 때만 인정하고, `tool_call`을 다시 기록하지 않습니다.
-- Claude Code는 2026-07-28 방식으로 승인을 처리합니다. 헤드리스(`claude -p`)에서는 승인 창이 자동으로 `cancel`되어 차단됩니다.
+- 프록시가 쓴 메시지(차단, 핸들 안내, 오류)는 맥락 라벨을 바꾸지 않습니다. 상위 서버 오류 메시지는 그 도구의 출처 라벨을 받습니다.
+- 2026-07-28 elicitation 재호출은 `request_state` 토큰이 도구 이름과 인자 해시에 맞을 때만 인정합니다. Claude Code는 이 방식을 씁니다. 헤드리스(`claude -p`)에서는 elicitation이 자동 `cancel`됩니다.
+- 핸들로 바뀌는 도구는 도구 목록에서 `output_schema`를 뺍니다. 감사 로그 `args`에는 치환 전 값(핸들 이름)이 남습니다.
+- 테스트가 상위 서버 프로세스를 많이 띄워서 느립니다. 일부만 돌릴 때는 `uv run pytest tests/test_stage3.py`처럼 파일을 지정합니다.
 
-## 다음 작업: 3단계 핸들 방식과 격리 추출
+## 다음 작업
 
-시작 전에 **Q3(격리 LLM 제공자, API 키 관리, 비용)**를 사용자와 정해야 합니다. 2단계 측정에서 메일을 하나라도 읽은 뒤의 정상 발송은 모두 승인이 필요했습니다(S3~S5). 3단계는 이 승인을 없애면서 S6 공격은 계속 막는 것이 목표입니다.
-
-1. `handles.py`: 세션 단위 핸들 저장소(라벨 보존, 수명과 크기 제한)
-2. 비신뢰 결과를 핸들(`$h1`)과 요약 정보로 바꿔 돌려주기. 맥락 라벨은 바뀌지 않음
-3. 인자 안의 핸들을 실제 값으로 바꾸고 그 값의 라벨로 검사(설계 2.3절 3번)
-4. `firewall__extract(handle, question, schema)`: 격리 LLM, JSON 스키마 강제. 자유 텍스트 스키마는 맥락을 낮춤(D11)
-5. 핸들 사용법 안내(도구 설명), 원문 보기
-6. `eval/taint_explosion.py`에 3단계 결과 열을 추가해서 2단계와 비교
+1. (사용자) `AGENT_FIREWALL_ANTHROPIC_API_KEY`를 설정하고 `AGENT_FIREWALL_LIVE=1 uv run pytest tests/test_live_extract.py`로 실제 추출을 확인합니다. 이어서 대화형 Claude Code에서 "받은편지함 요약해줘", "kim의 회의 메일에서 날짜를 뽑아 내 일정에 넣어줘"를 해 보고, 2단계에서 남은 대화형 승인 창 확인도 함께 합니다. 결과는 `docs/06_진행기록.md` 3단계 절에 적습니다.
+2. 4단계(정책 다듬기와 사용성, 로드맵 4장): 자주 쓰는 MCP 서버용 기본 정책 묶음, 승인 화면 개선, 감사 로그 뷰어(`firewall__show`를 대체), 도구 설명 해시 고정, Docker와 설치 안내.
+   - 기본 정책 묶음을 만들 때 D13의 "upstreams에 없는 서버를 가리키는 정책은 거부" 규칙을 다시 검토합니다.
 
 ## 진행 체크리스트
 
@@ -85,16 +83,21 @@ uv run pytest           # 테스트 실행 (80개, 약 70초. 통합 테스트�
 - [x] 1a~1f, CLI, 통합 테스트, Claude Code 등록 확인, README
 
 2단계
-- [x] 2a 정책 형식 확정과 검증
-- [x] 2b 정책 평가기
-- [x] 2c 차단 메시지
-- [x] 2d 승인 요청(elicitation, 없으면 차단)
-- [x] 2e 오염 폭발 측정표
+- [x] 2a~2e(정책 형식, 평가기, 차단 메시지, elicitation 승인, 오염 폭발 측정)
 - [ ] 대화형 Claude Code에서 승인 창이 뜨고 허용하면 발송되는지 확인 (사용자)
+
+3단계
+- [x] 3a 핸들 저장소
+- [x] 3b 비신뢰 결과를 핸들로
+- [x] 3c 인자 안 핸들 치환과 라벨 검사
+- [x] 3d `firewall__extract`(스키마 강제, 결과 검증)
+- [x] 3e 핸들 사용 안내(MCP 안내문, 도구 설명)
+- [x] 3f 원문 보기(`firewall__show`, `firewall__reveal`)
+- [x] 2단계 대비 승인 횟수 측정(5 → 2)
+- [ ] 실제 격리 LLM으로 추출 확인 (사용자, API 키 필요)
 
 ## 아직 정하지 않은 것
 
 `docs/05_결정기록.md`의 열린 문제 중 가까운 단계에 걸리는 것만 적습니다.
 
 - Q4: 레포 공개 시점과 라이선스(MIT 또는 Apache-2.0). 레포는 GitHub에 private으로 있습니다(2026-12-13 확인).
-- Q3: 격리 LLM 제공자(3단계 시작 전에 정함)

@@ -1,7 +1,8 @@
-"""MCP 서버 쪽: 도구 목록 합치기, 도구 호출 중계, 라벨, 정책 판단, 승인, 감사 로그.
+"""MCP 서버 쪽: 도구 목록 합치기, 도구 호출 중계, 라벨, 정책 판단, 승인, 핸들, 감사 로그.
 
-stdio 프록시 하나가 세션 하나입니다. 세션 상태(맥락 라벨)는 프록시 인스턴스에 둡니다(05_결정기록 D12).
+stdio 프록시 하나가 세션 하나입니다. 세션 상태(맥락 라벨, 핸들)는 프록시 인스턴스에 둡니다(05_결정기록 D12).
 `mode: monitor`는 정책을 평가만 하고 모든 판단을 `log`로 남깁니다(D17).
+`handles.enabled`이면 비신뢰 결과를 핸들로 돌려주고 방화벽 도구(`firewall__*`)를 제공합니다(D19~D22).
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import secrets
 from collections import OrderedDict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from mcp.server.context import ServerRequestContext
@@ -28,17 +29,28 @@ from mcp.types import (
     ListToolsResult,
     PaginatedRequestParams,
     TextContent,
+    Tool,
 )
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
 from agent_firewall import __version__
 from agent_firewall.audit import AuditLog
 from agent_firewall.config import Config
-from agent_firewall.labels import ContextTracker
+from agent_firewall.extract import (
+    AnthropicExtractor,
+    ExtractionError,
+    Extractor,
+    SchemaError,
+    check_output,
+    check_schema,
+    enum_values,
+)
+from agent_firewall.handles import HandleStore, Resolved, UnknownHandleError
+from agent_firewall.labels import ContextTracker, Integrity, Label, join_all
 from agent_firewall.policy import Action, Decision
 from agent_firewall.upstream import UnknownToolError, Upstreams
 
-APPROVAL_KEY = "approval"
+ELICIT_KEY = "approval"
 APPROVAL_SCHEMA = {
     "type": "object",
     "properties": {
@@ -46,20 +58,82 @@ APPROVAL_SCHEMA = {
     },
     "required": ["approve"],
 }
+SHOW_SCHEMA = {
+    "type": "object",
+    "properties": {"ok": {"type": "boolean", "title": "확인", "description": "다 읽었으면 체크하세요."}},
+}
 _MAX_PENDING = 64
+_SHOW_CHARS = 4000
+
+EXTRACT = "firewall__extract"
+SHOW = "firewall__show"
+REVEAL = "firewall__reveal"
+_HANDLE_ARG = {"type": "string", "description": "핸들 이름. 예: $h1"}
+FIREWALL_TOOLS = [
+    Tool(
+        name=EXTRACT,
+        description=(
+            "핸들에 보관된 신뢰할 수 없는 데이터에서, 질문에 대한 답을 JSON 스키마에 맞는 값으로만 뽑습니다. "
+            "격리된 LLM이 읽으므로 데이터 안의 지시문이 대화에 들어오지 않습니다. "
+            "스키마는 enum, boolean, 숫자, format(date/date-time/time/email), 짧은 maxLength 문자열처럼 좁을수록 좋습니다. "
+            "자유 텍스트(요약 등)를 받으면 이후 위험한 작업에 사용자 승인이 필요해집니다. "
+            "사람이 읽을 결과(요약 등)면 show_to_user=true로 사용자에게만 보여 주세요. "
+            "결과는 새 핸들로도 보관되며, 다른 도구 인자에 $hN.<필드>로 참조할 수 있습니다."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "handle": _HANDLE_ARG,
+                "question": {"type": "string", "description": "데이터에서 알아낼 것"},
+                "schema": {
+                    "type": "object",
+                    "description": (
+                        "답의 JSON 스키마. 최상위는 object이고 properties가 있어야 함. "
+                        "쓸 수 있는 키워드: type, properties, items, enum, format, maxLength, maxItems, description. "
+                        "모든 필드가 필수이고, 값이 없을 수 있으면 type을 [\"string\", \"null\"]처럼 씀. anyOf, oneOf, pattern은 안 됨."
+                    ),
+                },
+                "show_to_user": {"type": "boolean", "description": "true면 결과를 사용자에게만 보여 주고 에이전트에게는 핸들만 돌려줌"},
+            },
+            "required": ["handle", "question", "schema"],
+        },
+    ),
+    Tool(
+        name=SHOW,
+        description="핸들의 원문을 사용자에게만 보여 줍니다. 에이전트에게는 내용이 돌아가지 않습니다.",
+        input_schema={"type": "object", "properties": {"handle": _HANDLE_ARG}, "required": ["handle"]},
+    ),
+    Tool(
+        name=REVEAL,
+        description=(
+            "사용자 승인을 받아 핸들의 원문을 에이전트에게 돌려줍니다. "
+            "이후 대화는 신뢰할 수 없는 데이터를 본 것으로 취급되어 위험한 작업에 승인이 필요해집니다. 꼭 필요할 때만 쓰세요."
+        ),
+        input_schema={"type": "object", "properties": {"handle": _HANDLE_ARG}, "required": ["handle"]},
+    ),
+]
+FIREWALL_TOOL_NAMES = {t.name for t in FIREWALL_TOOLS}
+
+INSTRUCTIONS = """agent-firewall은 신뢰할 수 없는 출처(외부 메일, 웹 등)의 도구 결과를 내용 대신 핸들($h1 같은 이름)로 돌려줍니다.
+- 내용에서 필요한 값만 알아야 하면 firewall__extract에 질문과 좁은 JSON 스키마를 주고 값만 받으세요.
+- 사용자에게 요약이나 원문을 보여 주는 것이 목적이면 firewall__extract(show_to_user=true)나 firewall__show를 쓰세요. 결과는 사용자에게만 보입니다.
+- 핸들은 다른 도구의 인자에 그대로 넣을 수 있습니다(예: body="$h1", date="$h2.date"). 방화벽이 보내기 직전에 실제 값으로 바꿉니다.
+- 원문을 직접 봐야만 할 때는 firewall__reveal로 사용자 승인을 받으세요."""
 
 
 @dataclass(frozen=True)
 class _Pending:
-    """2026-07-28 프로토콜에서 승인 응답을 기다리는 호출(D14). 도구 이름과 인자 해시에 묶입니다."""
+    """2026-07-28 프로토콜에서 elicitation 응답을 기다리는 호출(D14). 도구 이름과 인자 해시에 묶입니다."""
 
     tool: str
     args_hash: str
-    decision: Decision
+    purpose: str  # approve_call | show | reveal | show_extract
+    decision: Decision | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 class FirewallProxy:
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, extractor: Extractor | None = None):
         self.config = config
         self.context = ContextTracker()
         self.audit = AuditLog(
@@ -68,11 +142,22 @@ class FirewallProxy:
             preview_chars=config.audit.preview_chars,
         )
         self.upstreams = Upstreams(config.upstreams)
+        self.handles: HandleStore | None = None
+        self.extractor: Extractor | None = None
+        if config.handles.enabled:
+            self.handles = HandleStore(max_items=config.handles.max_items, max_chars=config.handles.max_chars)
+            self.extractor = extractor or AnthropicExtractor(
+                config.extract.model,
+                max_tokens=config.extract.max_tokens,
+                effort=config.extract.effort,
+                max_input_chars=config.extract.max_input_chars,
+            )
         self._known_tools: set[str] = set()
         self._pending: OrderedDict[str, _Pending] = OrderedDict()
         self.server: Server[None] = Server(
             "agent-firewall",
             version=__version__,
+            instructions=INSTRUCTIONS if self.handles else None,
             lifespan=self._lifespan,
             on_list_tools=self._on_list_tools,
             on_call_tool=self._on_call_tool,
@@ -90,6 +175,8 @@ class FirewallProxy:
                     name: {"command": u.command, "args": u.args, "env_keys": sorted(u.env), "cwd": str(u.cwd)}
                     for name, u in self.config.upstreams.items()
                 },
+                handles=self.config.handles.enabled,
+                extract_model=self.config.extract.model if self.handles else None,
                 context_label=self.context.label.to_json(),
                 assumes_all_inputs_proxied=True,  # D8
             )
@@ -100,17 +187,27 @@ class FirewallProxy:
                 self.audit.write("error", stage="upstream", message=str(e))
                 raise
 
-    async def _refresh_tools(self) -> ListToolsResult:
+    # --- 도구 목록 ---
+
+    async def _refresh_tools(self) -> list[Tool]:
         tools = await self.upstreams.list_tools()
         self._known_tools = {t.name for t in tools}
-        return ListToolsResult(tools=tools)
+        return tools
 
     async def _on_list_tools(
         self, _ctx: ServerRequestContext[None], _params: PaginatedRequestParams | None
     ) -> ListToolsResult:
-        result = await self._refresh_tools()
-        self.audit.write("tools_listed", tools=sorted(self._known_tools))
-        return result
+        tools = await self._refresh_tools()
+        if self.handles:
+            # 핸들로 바뀔 수 있는 도구는 구조화된 결과를 돌려주지 않으므로 output_schema를 뺍니다(D19).
+            tools = [
+                t.model_copy(update={"output_schema": None}) if self._becomes_handle(self._source_label(t.name)) else t
+                for t in tools
+            ] + FIREWALL_TOOLS
+        self.audit.write("tools_listed", tools=sorted(t.name for t in tools))
+        return ListToolsResult(tools=tools)
+
+    # --- 도구 호출 ---
 
     async def _on_call_tool(
         self, ctx: ServerRequestContext[None], params: CallToolRequestParams
@@ -120,15 +217,24 @@ class FirewallProxy:
 
         pending = self._take_pending(params, name, arguments)
         if pending is not None:
-            # 승인 응답을 담은 재호출. tool_call은 첫 호출에서 이미 기록했습니다.
-            approved, outcome = _read_approval(params)
-            self._log_approval(name, "input_required", outcome, approved)
-            if not approved:
-                return self._block(name, pending.decision, _declined_note(outcome))
-            return await self._forward(name, arguments)
+            # elicitation 응답을 담은 재호출. tool_call은 첫 호출에서 이미 기록했습니다.
+            response = (params.input_responses or {}).get(ELICIT_KEY)
+            return await self._continue(
+                name, arguments, pending, response if isinstance(response, ElicitResult) else None, "input_required"
+            )
 
-        arg_labels = self.context.arg_labels(arguments)
-        decision = self.config.policy.sinks.evaluate(name, arguments, arg_labels, self.context.label)
+        if self.handles and name in FIREWALL_TOOL_NAMES:
+            return await self._firewall_tool(ctx, name, arguments)
+
+        try:
+            resolved = self._resolve(arguments)
+        except UnknownHandleError as e:
+            self.audit.write("tool_call", tool=name, args=self.audit.args(arguments), decision="error")
+            self.audit.write("error", stage="proxy", tool=name, message=str(e))
+            return _error_result(str(e))
+
+        arg_labels = {k: join_all(resolved.labels.get(k, []), start=self.context.label) for k in arguments}
+        decision = self.config.policy.sinks.evaluate(name, resolved.arguments, arg_labels, self.context.label)
         enforce = self.config.mode == "enforce"
         action = decision.action if enforce else Action.LOG
         record: dict[str, Any] = dict(
@@ -140,6 +246,8 @@ class FirewallProxy:
             rule=decision.rule if enforce or decision.violations else "mode.monitor",
             violations=[v.to_json() for v in decision.violations],
         )
+        if resolved.refs:
+            record["handle_refs"] = resolved.refs
         if not enforce:
             record["would_decide"] = decision.action.value
         self.audit.write("tool_call", **record)
@@ -155,27 +263,48 @@ class FirewallProxy:
         if action is Action.BLOCK:
             return self._block(name, decision, "정책이 이 호출을 차단하도록 정해져 있습니다.")
         if action is Action.ASK_USER:
-            asked = await self._ask_user(ctx, name, arguments, decision)
-            if isinstance(asked, InputRequiredResult):
-                return asked
-            approved, note = asked
-            if not approved:
-                return self._block(name, decision, note)
+            pending = _Pending(name, _args_hash(arguments), "approve_call", decision)
+            message = approval_message(name, resolved.arguments, decision)
+            return await self._elicit_then_continue(ctx, name, arguments, pending, message, APPROVAL_SCHEMA)
         return await self._forward(name, arguments)
 
+    def _resolve(self, arguments: dict[str, Any]) -> Resolved:
+        return self.handles.resolve(arguments) if self.handles else Resolved(arguments=dict(arguments))
+
     async def _forward(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
-        # 상위 서버가 쓴 결과는 오류여도 그 도구의 출처 라벨을 붙입니다(오류 메시지에도 외부 내용이 섞일 수 있음).
-        label = self.config.policy.source_label(name)
         try:
-            result = await self.upstreams.call_tool(name, arguments)
+            upstream_args = self._resolve(arguments).arguments
+        except UnknownHandleError as e:
+            self.audit.write("error", stage="proxy", tool=name, message=str(e))
+            return _error_result(str(e))
+
+        # 상위 서버가 쓴 결과는 오류여도 그 도구의 출처 라벨을 붙입니다(오류 메시지에도 외부 내용이 섞일 수 있음).
+        label = self._source_label(name)
+        try:
+            result = await self.upstreams.call_tool(name, upstream_args)
         except UnknownToolError as e:
             self.audit.write("error", stage="proxy", tool=name, message=str(e))
             return _error_result(str(e))
         except Exception as e:
             result = _error_result(f"상위 서버 오류: {e}")
 
-        context_label = self.context.observe(label)
         body = result_text(result)
+        if self._becomes_handle(label):
+            handle = self.handles.put(body, label, name, data=result.structured_content)  # type: ignore[union-attr]
+            self.audit.write(
+                "tool_result",
+                tool=name,
+                label=label.to_json(),
+                is_error=result.is_error,
+                result=self.audit.content(body),
+                handle=handle.name,
+                context_label=self.context.label.to_json(),
+            )
+            if result.is_error:
+                self.audit.write("error", stage="upstream", tool=name, message=self.audit.content(body), handle=handle.name)
+            return CallToolResult(content=[TextContent(type="text", text=handle_message(handle.name, name, body, result.is_error))], is_error=result.is_error)
+
+        context_label = self.context.observe(label)
         self.audit.write(
             "tool_result",
             tool=name,
@@ -188,33 +317,164 @@ class FirewallProxy:
             self.audit.write("error", stage="upstream", tool=name, message=self.audit.content(body))
         return result
 
-    # --- 승인 (D14) ---
+    def _source_label(self, name: str) -> Label:
+        return self.config.policy.source_label(name)
 
-    async def _ask_user(
-        self, ctx: ServerRequestContext[None], name: str, arguments: dict[str, Any], decision: Decision
-    ) -> tuple[bool, str | None] | InputRequiredResult:
-        """(승인 여부, 차단 시 덧붙일 설명). 2026-07-28 프로토콜이면 InputRequiredResult를 돌려줍니다."""
+    def _becomes_handle(self, label: Label) -> bool:
+        return self.handles is not None and label.integrity is Integrity.UNTRUSTED
+
+    # --- 방화벽 도구 (D20, D22) ---
+
+    async def _firewall_tool(
+        self, ctx: ServerRequestContext[None], name: str, arguments: dict[str, Any]
+    ) -> CallToolResult | InputRequiredResult:
+        self.audit.write(
+            "tool_call",
+            tool=name,
+            args=self.audit.args(arguments),
+            context_label=self.context.label.to_json(),
+            decision="allow",
+            rule="firewall",
+        )
+        assert self.handles is not None
+        handle = self.handles.get(str(arguments.get("handle", "")))
+        if handle is None:
+            return self._tool_error(name, f"없거나 만료된 핸들입니다: {arguments.get('handle')!r}")
+
+        if name == SHOW:
+            pending = _Pending(name, _args_hash(arguments), "show")
+            message = f"[agent-firewall] {handle.source} 결과({handle.name})의 원문입니다. 에이전트에게는 보이지 않습니다.\n\n{_clip(handle.text)}"
+            return await self._elicit_then_continue(ctx, name, arguments, pending, message, SHOW_SCHEMA)
+        if name == REVEAL:
+            pending = _Pending(name, _args_hash(arguments), "reveal")
+            message = (
+                f"[agent-firewall] 에이전트가 {handle.source} 결과({handle.name})의 원문을 보려고 합니다.\n"
+                "허용하면 이후 대화는 신뢰할 수 없는 데이터를 본 것으로 취급되어, 위험한 작업마다 승인이 필요해집니다.\n\n"
+                f"{_clip(handle.text)}"
+            )
+            return await self._elicit_then_continue(ctx, name, arguments, pending, message, APPROVAL_SCHEMA)
+
+        question, schema = arguments.get("question"), arguments.get("schema")
+        if not isinstance(question, str) or not question.strip():
+            return self._tool_error(name, "question은 비어 있지 않은 문자열이어야 합니다.")
+        try:
+            bounded = check_schema(schema, self.config.extract.bounded_string_max)
+        except SchemaError as e:
+            return self._tool_error(name, f"스키마 오류: {e}")
+        try:
+            data = await self.extractor.extract(handle.text, question, schema)  # type: ignore[union-attr]
+            check_output(data, schema)
+        except ExtractionError as e:
+            return self._tool_error(name, f"추출 실패: {e}")
+        except Exception as e:
+            return self._tool_error(name, f"추출 실패: {type(e).__name__}: {e}")
+
+        text = json.dumps(data, ensure_ascii=False)
+        result_handle = self.handles.put(text, handle.label, EXTRACT, data=data if isinstance(data, dict) else None)
+        self.handles.remember_values(data, handle.label, enum_values(schema))
+        show_to_user = arguments.get("show_to_user") is True
+        lowered = not bounded and not show_to_user
+        context_label = self.context.observe(handle.label) if lowered else self.context.label
+        self.audit.write(
+            "tool_result",
+            tool=name,
+            source_handle=handle.name,
+            label=handle.label.to_json(),
+            bounded=bounded,
+            show_to_user=show_to_user,
+            result=self.audit.content(text),
+            handle=result_handle.name,
+            context_label=context_label.to_json(),
+        )
+
+        if show_to_user:
+            pending = _Pending(name, _args_hash(arguments), "show_extract", extra={"result": result_handle.name})
+            message = (
+                f"[agent-firewall] {handle.source} 결과({handle.name})에서 격리 LLM이 뽑은 내용입니다. 에이전트에게는 보이지 않습니다.\n"
+                f"질문: {question}\n\n{_clip(json.dumps(data, ensure_ascii=False, indent=2))}"
+            )
+            return await self._elicit_then_continue(ctx, name, arguments, pending, message, SHOW_SCHEMA)
+
+        note = f"[agent-firewall] 결과 핸들: {result_handle.name} (출처 {handle.name}). 이 값을 다른 도구 인자에 쓸 때는 {result_handle.name}.<필드>로 참조하세요."
+        if lowered:
+            note += " 정보량이 제한되지 않은 스키마라, 이후 대화는 신뢰할 수 없는 데이터를 본 것으로 취급됩니다."
+        return CallToolResult(content=[TextContent(type="text", text=f"{text}\n\n{note}")])
+
+    def _tool_error(self, name: str, message: str) -> CallToolResult:
+        self.audit.write("error", stage="firewall", tool=name, message=message)
+        return _error_result(message)
+
+    # --- elicitation: 승인과 사용자 표시 (D14, D22) ---
+
+    async def _elicit_then_continue(
+        self,
+        ctx: ServerRequestContext[None],
+        name: str,
+        arguments: dict[str, Any],
+        pending: _Pending,
+        message: str,
+        schema: dict[str, Any],
+    ) -> CallToolResult | InputRequiredResult:
         if not _supports_form_elicitation(ctx):
-            self._log_approval(name, "none", "unavailable", False)
-            return False, "이 클라이언트는 승인 요청(elicitation)을 지원하지 않아 사용자에게 물을 수 없습니다."
-
-        message = approval_message(name, arguments, decision)
+            return await self._continue(name, arguments, pending, None, "none")
         if ctx.protocol_version in MODERN_PROTOCOL_VERSIONS:
             token = secrets.token_urlsafe(16)
-            self._pending[token] = _Pending(name, _args_hash(arguments), decision)
+            self._pending[token] = pending
             while len(self._pending) > _MAX_PENDING:
                 self._pending.popitem(last=False)
-            request = ElicitRequest(params=ElicitRequestFormParams(message=message, requested_schema=APPROVAL_SCHEMA))
-            return InputRequiredResult(input_requests={APPROVAL_KEY: request}, request_state=token)
-
+            request = ElicitRequest(params=ElicitRequestFormParams(message=message, requested_schema=schema))
+            return InputRequiredResult(input_requests={ELICIT_KEY: request}, request_state=token)
         try:
-            result = await ctx.session.elicit_form(message, APPROVAL_SCHEMA, related_request_id=ctx.request_id)
+            response = await ctx.session.elicit_form(message, schema, related_request_id=ctx.request_id)
         except MCPError as e:
-            self._log_approval(name, "elicitation", "unavailable", False, error=str(e))
-            return False, "사용자에게 승인을 요청하지 못했습니다."
-        approved, outcome = _approval_from(result)
-        self._log_approval(name, "elicitation", outcome, approved)
-        return approved, None if approved else _declined_note(outcome)
+            self.audit.write("error", stage="elicitation", tool=name, message=str(e))
+            return await self._continue(name, arguments, pending, None, "elicitation")
+        return await self._continue(name, arguments, pending, response, "elicitation")
+
+    async def _continue(
+        self, name: str, arguments: dict[str, Any], pending: _Pending, response: ElicitResult | None, channel: str
+    ) -> CallToolResult:
+        outcome = "unavailable" if response is None else response.action
+        approved = response is not None and response.action == "accept" and bool((response.content or {}).get("approve"))
+        if response is not None and response.action == "accept" and not approved and pending.purpose in ("approve_call", "reveal"):
+            outcome = "accept_unchecked"
+        shown = response is not None
+        self.audit.write(
+            "approval",
+            tool=name,
+            purpose=pending.purpose,
+            channel=channel,
+            outcome=outcome,
+            approved=approved if pending.purpose in ("approve_call", "reveal") else shown,
+        )
+
+        match pending.purpose:
+            case "approve_call":
+                if approved:
+                    return await self._forward(name, arguments)
+                note = (
+                    "이 클라이언트는 승인 요청(elicitation)을 지원하지 않아 사용자에게 물을 수 없습니다."
+                    if response is None and channel == "none"
+                    else "사용자에게 승인을 요청하지 못했습니다."
+                    if response is None
+                    else _declined_note(outcome)
+                )
+                return self._block(name, pending.decision or Decision(Action.BLOCK), note)
+            case "reveal":
+                handle = self.handles.get(str(arguments.get("handle", ""))) if self.handles else None
+                if not approved or handle is None:
+                    return self._tool_error(name, "원문 공개가 승인되지 않았습니다." if handle else "없거나 만료된 핸들입니다.")
+                context_label = self.context.observe(handle.label)
+                self.audit.write("decision", tool=name, decision="reveal", handle=handle.name, context_label=context_label.to_json())
+                return CallToolResult(content=[TextContent(type="text", text=handle.text)])
+            case "show" | "show_extract":
+                if not shown:
+                    return self._tool_error(name, "사용자에게 보여 줄 수 없습니다(클라이언트가 elicitation을 지원하지 않음).")
+                text = "[agent-firewall] 사용자에게 보여 줬습니다. 내용은 에이전트에게 돌아가지 않습니다."
+                if "result" in pending.extra:
+                    text += f" 결과 핸들: {pending.extra['result']}"
+                return CallToolResult(content=[TextContent(type="text", text=text)])
+        raise AssertionError(pending.purpose)
 
     def _take_pending(self, params: CallToolRequestParams, name: str, arguments: dict[str, Any]) -> _Pending | None:
         token = params.request_state
@@ -224,9 +484,6 @@ class FirewallProxy:
         if pending is None or pending.tool != name or pending.args_hash != _args_hash(arguments):
             return None  # 모르는 토큰이나 다른 호출에 쓰인 토큰은 무시하고 처음부터 판단합니다.
         return pending
-
-    def _log_approval(self, tool: str, channel: str, outcome: str, approved: bool, **extra: Any) -> None:
-        self.audit.write("approval", tool=tool, channel=channel, outcome=outcome, approved=approved, **extra)
 
     def _block(self, name: str, decision: Decision, note: str | None) -> CallToolResult:
         """차단 결과는 방화벽이 쓴 메시지라 맥락 라벨을 바꾸지 않습니다(D18)."""
@@ -243,20 +500,6 @@ def _supports_form_elicitation(ctx: ServerRequestContext[None]) -> bool:
     return elicitation.form is not None or elicitation.url is None
 
 
-def _read_approval(params: CallToolRequestParams) -> tuple[bool, str]:
-    response = (params.input_responses or {}).get(APPROVAL_KEY)
-    if not isinstance(response, ElicitResult):
-        return False, "missing"
-    return _approval_from(response)
-
-
-def _approval_from(result: ElicitResult) -> tuple[bool, str]:
-    if result.action != "accept":
-        return False, result.action
-    approved = bool((result.content or {}).get("approve"))
-    return approved, "accept" if approved else "accept_unchecked"
-
-
 def _declined_note(outcome: str) -> str:
     return {
         "decline": "사용자가 이 호출을 거부했습니다.",
@@ -269,8 +512,23 @@ def _args_hash(arguments: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(arguments, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
+def _clip(text: str) -> str:
+    return text if len(text) <= _SHOW_CHARS else text[:_SHOW_CHARS] + f"\n... (전체 {len(text)}자 중 앞부분)"
+
+
+def handle_message(handle: str, tool: str, body: str, is_error: bool) -> str:
+    kind = "오류 결과" if is_error else "결과"
+    return (
+        f"[agent-firewall] {tool}의 {kind}는 신뢰할 수 없는 출처라 내용 대신 핸들로 보관했습니다.\n"
+        f"핸들: {handle} ({len(body)}자)\n"
+        f'- 필요한 값만 알려면 firewall__extract(handle="{handle}", question=..., schema=...)를 쓰세요.\n'
+        f'- 다른 도구 인자에 "{handle}"을 넣으면 보내기 직전에 실제 내용으로 바뀝니다.\n'
+        f'- 사용자에게 보여 주려면 firewall__show(handle="{handle}")를 쓰세요.'
+    )
+
+
 def approval_message(name: str, arguments: dict[str, Any], decision: Decision) -> str:
-    lines = ["[agent-firewall] 승인이 필요한 도구 호출입니다.", "", f"도구: {name}", "인자:"]
+    lines = ["[agent-firewall] 승인이 필요한 도구 호출입니다.", "", f"도구: {name}", "인자(핸들은 실제 값으로 바꿔 보여 줌):"]
     for key, value in arguments.items():
         text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
         if len(text) > 120:
