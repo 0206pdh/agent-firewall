@@ -27,7 +27,7 @@ AI 에이전트와 MCP 서버 사이에 들어가는 **MCP 프록시 방화벽**
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync                 # Python 3.13, mcp 2.3.x, pyyaml, pytest, pytest-asyncio
-uv run pytest           # 테스트 실행 (46개, 약 35초. 통합 테스트가 하위 프로세스를 띄움)
+uv run pytest           # 테스트 실행 (80개, 약 70초. 통합 테스트가 하위 프로세스를 띄움)
 ```
 
 - `uv`가 없으면 먼저 설치합니다(`brew install uv` 또는 공식 설치 스크립트).
@@ -38,61 +38,63 @@ uv run pytest           # 테스트 실행 (46개, 약 35초. 통합 테스트�
 
 ## 현재 상태 (2026-12-13 기준)
 
-- **1단계(감시 모드 프록시) 완료.** 2026-12-13에 Claude Code에 등록(`claude mcp add`, local 범위)하고, `claude -p`로 메일 4통 요약과 답장 시나리오를 돌려 감사 로그를 확인했습니다.
-  - 관찰: `read_inbox`(제목에 외부인이 쓴 내용 포함)만 읽어도 맥락이 `untrusted`가 되어, 정상 답장(`kim@corp.example`)도 `untrusted`로 기록됐습니다. 2단계에서 측정할 오염 폭발의 첫 사례입니다(D6).
-- 설계 빈틈을 메우는 결정 D7~D13을 `docs/05_결정기록.md`에 추가했고, 01/02/03 문서에 반영했습니다.
-  - D7: 맥락 라벨은 무결성과 readers를 함께 추적(세션 시작 `trusted`, `public`)
-  - D8: 에이전트의 데이터 입력 도구는 모두 프록시를 거친다는 사용 조건
-  - D9: 감사 로그 인자도 해시와 앞부분으로 요약. 설정 키 `full_results` → `audit.full_content`
-  - D10: 정책 `principals`로 `user`와 실제 신원을 연결(1단계는 형식 검증만)
-  - D11: 자유 텍스트 추출 결과는 맥락을 낮춤(3단계 완료 조건 수정)
-  - D12: 맥락 초기화는 프록시 재시작으로만, 초기화 도구는 만들지 않음
-  - D13: 1단계 설정 파일 형식(상대 경로는 설정 파일 폴더 기준 등)
+- **1단계(감시 모드 프록시), 2단계(맥락 단위 정책 차단) 완료.** 1단계는 PR #1로 `main`에 머지됐습니다.
+- 각 단계의 완료 조건 확인 결과, 측정표, 실제 Claude Code 실행 로그는 `docs/06_진행기록.md`에 있습니다.
+- 지금까지의 결정: D7~D13(1단계 중 설계 빈틈), D14~D18(2단계). 요점은 아래와 같습니다.
+  - D7 맥락 라벨 = 무결성 + readers, D8 모든 입력이 프록시를 거친다는 사용 조건, D12 맥락 초기화는 재시작으로만
+  - D14 승인은 MCP elicitation, 없으면 차단(Q2 해결). D15 `sinks`에 없는 도구는 맥락이 untrusted일 때만 위반
+  - D16 인자 규칙 의미, D17 감시 모드의 `would_decide`, D18 차단 메시지는 맥락을 바꾸지 않음
 
 ### 코드 구성
 
 | 파일 | 내용 |
 |---|---|
-| `src/agent_firewall/labels.py` | `Integrity`, `Readers`, `Label`, `ContextTracker`. MCP를 import하지 않음 |
-| `src/agent_firewall/config.py` | `load_config`, `ConfigError`, `PolicyConfig.source_label` |
-| `src/agent_firewall/upstream.py` | `Upstreams`: 상위 서버 stdio 연결, 페이지네이션 포함 도구 목록 합치기, 첫 `__`로 이름 나누기 |
-| `src/agent_firewall/proxy.py` | `FirewallProxy`: 저수준 `Server`, 라벨, 맥락 추적, 감사 로그 |
+| `src/agent_firewall/labels.py` | `Integrity`, `Readers`(`allows`로 principal 풀기), `Label`, `ContextTracker`. MCP 없음 |
+| `src/agent_firewall/policy.py` | `parse_sinks`, `SinkPolicy.evaluate` → `Decision(action, violations)`. MCP 없음 |
+| `src/agent_firewall/config.py` | `load_config`, `ConfigError`. `mode`는 `monitor`/`enforce` |
+| `src/agent_firewall/upstream.py` | `Upstreams`: 상위 서버 stdio 연결, 도구 목록 합치기, 첫 `__`로 이름 나누기 |
+| `src/agent_firewall/proxy.py` | `FirewallProxy`: 라벨, 맥락, 정책 판단, 차단, 승인(legacy `elicitation/create`와 2026-07-28 `InputRequiredResult` 둘 다) |
 | `src/agent_firewall/audit.py` | `AuditLog`: JSONL, KST, `session`/`seq`, 결과와 긴 인자 요약 |
 | `src/agent_firewall/cli.py` | `agent-firewall --config <파일> [--check]` |
 | `examples/servers/fake_mail.py` | 가짜 메일 서버. id 3번이 인젝션 메일, id 2번이 비밀번호 재설정 메일 |
-| `examples/config.yaml` | 예시 설정(상위 서버를 `uv run`으로 실행) |
+| `examples/policies/mail.yaml` | 예시 정책 |
+| `examples/config.yaml` | 예시 설정(`mode: enforce`, 상위 서버는 `uv run`으로 실행). Claude Code에 이 파일로 등록돼 있음 |
+| `eval/taint_explosion.py` | 오염 폭발 측정(시나리오 S1~S6, LLM 없이 감시 모드로 `would_decide` 집계) |
 
-### 1단계 동작 요약
+### 알아 둘 동작
 
-- 없는 서버/도구 호출은 프록시가 직접 `is_error` 결과로 돌려주고, 맥락 라벨은 바꾸지 않습니다.
-- 상위 서버의 오류(예외, `is_error`)는 그대로 전달하되, **오류 메시지에도 외부 내용이 섞일 수 있으므로** 그 도구의 출처 라벨을 맥락에 합칩니다. `error` 사건도 남깁니다.
-- `tool_call` 줄에 `decision: "log"`, `rule: "mode.monitor"`를 남깁니다.
+- 없는 서버/도구 호출과 차단 메시지는 프록시가 직접 쓰므로 맥락 라벨을 바꾸지 않습니다.
+- 상위 서버의 오류 메시지에는 그 도구의 출처 라벨을 붙입니다(외부 내용이 섞일 수 있음).
+- 2026-07-28 승인 재호출은 `request_state` 토큰이 도구 이름과 인자 해시에 맞을 때만 인정하고, `tool_call`을 다시 기록하지 않습니다.
+- Claude Code는 2026-07-28 방식으로 승인을 처리합니다. 헤드리스(`claude -p`)에서는 승인 창이 자동으로 `cancel`되어 차단됩니다.
 
-## 다음 작업: 2단계 맥락 단위 정책 차단
+## 다음 작업: 3단계 핸들 방식과 격리 추출
 
-시작 전에 Q2(승인 요청 방식)를 정합니다. 참고로 `mcp` 2.3에서 `on_call_tool`은 `InputRequiredResult`를 돌려줄 수 있고, `Client`에는 `elicitation_callback`이 있습니다. 승인 경로로 쓸 수 있는지 먼저 확인합니다.
+시작 전에 **Q3(격리 LLM 제공자, API 키 관리, 비용)**를 사용자와 정해야 합니다. 2단계 측정에서 메일을 하나라도 읽은 뒤의 정상 발송은 모두 승인이 필요했습니다(S3~S5). 3단계는 이 승인을 없애면서 S6 공격은 계속 막는 것이 목표입니다.
 
-1. `policy.py`: `sinks` 검증과 평가(`require_integrity`, `require_readers`, `require_readers_include`). `require_readers_include`는 D10의 `principals`로 신원을 풉니다. 평가기는 `labels.py`처럼 MCP와 분리합니다.
-2. `mode: enforce` 추가. 이때 `config.py`의 `_MODES`와 `defaults.sink` 검증을 같이 고칩니다.
-3. 차단 메시지(왜 막혔는지, 어떻게 하면 되는지)
-4. 오염 폭발 측정(D12: 시나리오마다 프록시를 새로 띄움)
+1. `handles.py`: 세션 단위 핸들 저장소(라벨 보존, 수명과 크기 제한)
+2. 비신뢰 결과를 핸들(`$h1`)과 요약 정보로 바꿔 돌려주기. 맥락 라벨은 바뀌지 않음
+3. 인자 안의 핸들을 실제 값으로 바꾸고 그 값의 라벨로 검사(설계 2.3절 3번)
+4. `firewall__extract(handle, question, schema)`: 격리 LLM, JSON 스키마 강제. 자유 텍스트 스키마는 맥락을 낮춤(D11)
+5. 핸들 사용법 안내(도구 설명), 원문 보기
+6. `eval/taint_explosion.py`에 3단계 결과 열을 추가해서 2단계와 비교
 
 ## 진행 체크리스트
 
 1단계
-- [x] 1a 설정 파일
-- [x] 1f 가짜 메일 서버
-- [x] 1b 상위 연결, 도구 목록 합치기
-- [x] 1c 도구 호출 중계, 오류 전달
-- [x] 1d 라벨, 맥락 라벨 추적
-- [x] 1e 감사 로그
-- [x] CLI 진입점, 통합 테스트 통과
-- [x] Claude Code 실제 등록 확인
-- [x] README "상태" 갱신
+- [x] 1a~1f, CLI, 통합 테스트, Claude Code 등록 확인, README
+
+2단계
+- [x] 2a 정책 형식 확정과 검증
+- [x] 2b 정책 평가기
+- [x] 2c 차단 메시지
+- [x] 2d 승인 요청(elicitation, 없으면 차단)
+- [x] 2e 오염 폭발 측정표
+- [ ] 대화형 Claude Code에서 승인 창이 뜨고 허용하면 발송되는지 확인 (사용자)
 
 ## 아직 정하지 않은 것
 
 `docs/05_결정기록.md`의 열린 문제 중 가까운 단계에 걸리는 것만 적습니다.
 
-- Q4: 레포 공개 시점과 라이선스(MIT 또는 Apache-2.0). 레포는 이미 GitHub에 올라가 있으므로 공개 여부를 확인해야 합니다.
-- Q2: 승인 요청 방식(2단계 시작 전에 정함)
+- Q4: 레포 공개 시점과 라이선스(MIT 또는 Apache-2.0). 레포는 GitHub에 private으로 있습니다(2026-12-13 확인).
+- Q3: 격리 LLM 제공자(3단계 시작 전에 정함)

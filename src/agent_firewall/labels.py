@@ -5,7 +5,7 @@ MCP를 import하지 않는 순수 모듈입니다(05_결정기록 Q5).
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -47,6 +47,13 @@ class Readers:
         if other.names is None:
             return self
         return Readers(self.names & other.names)
+
+    def allows(self, identity: str, principals: Mapping[str, Iterable[str]] | None = None) -> bool:
+        """public이거나, identity가 직접 들어 있거나, 들어 있는 principal이 identity를 포함하면 허용(D16)."""
+        if self.names is None or identity in self.names:
+            return True
+        principals = principals or {}
+        return any(identity in principals.get(name, ()) for name in self.names)
 
     def to_json(self) -> str | list[str]:
         return "public" if self.names is None else sorted(self.names)

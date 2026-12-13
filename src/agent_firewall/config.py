@@ -15,11 +15,12 @@ from typing import Any
 import yaml
 
 from agent_firewall.labels import Integrity, Label, Readers
+from agent_firewall.policy import Action, SinkPolicy, parse_action, parse_sinks
 
 SEPARATOR = "__"
 RESERVED_SERVER_NAMES = frozenset({"firewall"})  # firewall__extract 등 방화벽 자체 도구용 (3단계)
 _SERVER_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
-_MODES = frozenset({"monitor"})  # 1단계는 감시 모드만 지원
+_MODES = frozenset({"monitor", "enforce"})  # monitor: 판단을 기록만 함(D17), enforce: 실제로 차단/승인
 
 # 정책에 없는 도구의 결과 (05_결정기록 D4)
 CONSERVATIVE_SOURCE = Label(Integrity.UNTRUSTED, Readers.of("user"))
@@ -50,7 +51,7 @@ class PolicyConfig:
     principals: dict[str, list[str]] = field(default_factory=dict)
     default_source: Label = CONSERVATIVE_SOURCE
     sources: dict[str, Label] = field(default_factory=dict)
-    raw: dict[str, Any] = field(default_factory=dict)  # sinks 등 2단계 항목은 보관만 함
+    sinks: SinkPolicy = field(default_factory=SinkPolicy)
 
     def source_label(self, tool: str) -> Label:
         return self.sources.get(tool, self.default_source)
@@ -160,19 +161,43 @@ def _parse_policy(data: Any, servers: set[str]) -> PolicyConfig:
     _check_keys(defaults, "policy.defaults", optional={"source", "sink"})
     default_source = _label(defaults["source"], "policy.defaults.source") if "source" in defaults else CONSERVATIVE_SOURCE
 
+    default_sink = _mapping(defaults.get("sink", {}), "policy.defaults.sink")
+    _check_keys(default_sink, "policy.defaults.sink", optional={"on_violation"})
+    default_action = Action.ASK_USER  # D4
+    if "on_violation" in default_sink:
+        try:
+            default_action = parse_action(default_sink["on_violation"], "policy.defaults.sink.on_violation")
+        except ValueError as e:
+            raise ConfigError(str(e)) from None
+
     sources: dict[str, Label] = {}
     for tool, spec in _mapping(policy.get("sources", {}), "policy.sources").items():
         where = f"policy.sources.{tool}"
-        server, sep, _ = str(tool).partition(SEPARATOR)
-        if not sep:
-            raise ConfigError(f"{where}: 도구 이름은 '<서버>{SEPARATOR}<도구>' 형식이어야 합니다.")
-        if server not in servers:
-            raise ConfigError(f"{where}: upstreams에 없는 서버 '{server}'입니다.")
+        _check_tool_name(tool, where, servers)
         sources[tool] = _label(spec, where)
 
-    _mapping(policy.get("sinks", {}), "policy.sinks")  # 2단계에서 검증
+    sinks_data = _mapping(policy.get("sinks", {}), "policy.sinks")
+    for tool in sinks_data:
+        _check_tool_name(tool, f"policy.sinks.{tool}", servers)
+    try:
+        sinks = parse_sinks(sinks_data)
+    except ValueError as e:
+        raise ConfigError(f"policy.{e}") from None
 
-    return PolicyConfig(principals=principals, default_source=default_source, sources=sources, raw=dict(policy))
+    return PolicyConfig(
+        principals=principals,
+        default_source=default_source,
+        sources=sources,
+        sinks=SinkPolicy(sinks=sinks, default_action=default_action, principals=principals),
+    )
+
+
+def _check_tool_name(tool: Any, where: str, servers: set[str]) -> None:
+    server, sep, _ = str(tool).partition(SEPARATOR)
+    if not sep:
+        raise ConfigError(f"{where}: 도구 이름은 '<서버>{SEPARATOR}<도구>' 형식이어야 합니다.")
+    if server not in servers:
+        raise ConfigError(f"{where}: upstreams에 없는 서버 '{server}'입니다.")
 
 
 def _label(data: Any, where: str) -> Label:

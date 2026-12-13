@@ -10,7 +10,7 @@ AI 에이전트와 MCP 도구 사이에 들어가서, 프롬프트 인젝션에 
 
 ## 상태
 
-1단계(감시 모드 프록시)가 끝났습니다. 차단 없이 모든 도구 호출을 중계하고, 라벨을 붙여 감사 로그에 기록합니다. Claude Code에 등록해서 동작을 확인했습니다. 다음은 2단계(정책 차단)입니다.
+2단계(맥락 단위 정책 차단)까지 끝났습니다. 도구 결과에 라벨을 붙이고, 정책에 따라 도구 호출을 허용, 차단하거나 사용자에게 승인을 요청합니다(MCP elicitation). 다음은 3단계(핸들 방식과 격리 추출)입니다.
 
 ## 빠른 시작
 
@@ -20,7 +20,9 @@ uv run pytest                                              # 테스트
 uv run agent-firewall --config examples/config.yaml --check   # 설정 검증
 ```
 
-`examples/config.yaml`은 시험용 가짜 메일 서버(`examples/servers/fake_mail.py`, 인젝션 메일 포함)를 감시 모드로 중계합니다. 감사 로그는 레포 최상위의 `audit.jsonl`에 쌓입니다.
+`examples/config.yaml`은 시험용 가짜 메일 서버(`examples/servers/fake_mail.py`, 인젝션 메일 포함)를 `examples/policies/mail.yaml` 정책으로 중계합니다(`mode: enforce`). 기록만 하려면 `mode: monitor`로 바꿉니다. 감사 로그는 레포 최상위의 `audit.jsonl`에 쌓입니다.
+
+오염 폭발 측정: `uv run python eval/taint_explosion.py`
 
 ### Claude Code에 등록
 
