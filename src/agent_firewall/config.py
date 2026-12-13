@@ -47,6 +47,25 @@ class AuditConfig:
 
 
 @dataclass(frozen=True)
+class HandlesConfig:
+    enabled: bool = False
+    max_items: int = 256
+    max_chars: int = 1_000_000
+
+
+@dataclass(frozen=True)
+class ExtractConfig:
+    model: str = "claude-opus-5-5"  # D21
+    max_tokens: int = 16000
+    effort: str | None = None
+    bounded_string_max: int = 64  # D20
+    max_input_chars: int = 200_000
+
+
+_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+@dataclass(frozen=True)
 class PolicyConfig:
     principals: dict[str, list[str]] = field(default_factory=dict)
     default_source: Label = CONSERVATIVE_SOURCE
@@ -64,6 +83,8 @@ class Config:
     mode: str
     policy: PolicyConfig
     path: Path
+    handles: HandlesConfig = field(default_factory=HandlesConfig)
+    extract: ExtractConfig = field(default_factory=ExtractConfig)
 
 
 def load_config(path: str | Path) -> Config:
@@ -74,7 +95,7 @@ def load_config(path: str | Path) -> Config:
 
 def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Config:
     root = _mapping(data, "설정 파일")
-    _check_keys(root, "설정 파일", required={"version", "upstreams", "audit"}, optional={"mode", "policy"})
+    _check_keys(root, "설정 파일", required={"version", "upstreams", "audit"}, optional={"mode", "policy", "handles", "extract"})
     if root["version"] != 1:
         raise ConfigError(f"version은 1이어야 합니다: {root['version']!r}")
 
@@ -91,7 +112,53 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
         policy_data = _load_yaml(policy_path)
     policy = _parse_policy(policy_data, set(upstreams))
 
-    return Config(upstreams=upstreams, audit=audit, mode=mode, policy=policy, path=path or base_dir)
+    return Config(
+        upstreams=upstreams,
+        audit=audit,
+        mode=mode,
+        policy=policy,
+        path=path or base_dir,
+        handles=_parse_handles(root.get("handles")),
+        extract=_parse_extract(root.get("extract")),
+    )
+
+
+def _parse_handles(data: Any) -> HandlesConfig:
+    handles = _mapping(data, "handles")
+    _check_keys(handles, "handles", optional={"enabled", "max_items", "max_chars"})
+    enabled = handles.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise ConfigError("handles.enabled는 true 또는 false여야 합니다.")
+    return HandlesConfig(
+        enabled=enabled,
+        max_items=_positive_int(handles, "max_items", 256, "handles"),
+        max_chars=_positive_int(handles, "max_chars", 1_000_000, "handles"),
+    )
+
+
+def _parse_extract(data: Any) -> ExtractConfig:
+    extract = _mapping(data, "extract")
+    _check_keys(extract, "extract", optional={"model", "max_tokens", "effort", "bounded_string_max", "max_input_chars"})
+    model = extract.get("model", ExtractConfig.model)
+    if not isinstance(model, str) or not model:
+        raise ConfigError("extract.model은 비어 있지 않은 문자열이어야 합니다.")
+    effort = extract.get("effort")
+    if effort is not None and effort not in _EFFORTS:
+        raise ConfigError(f"extract.effort는 {', '.join(_EFFORTS)} 중 하나여야 합니다: {effort!r}")
+    return ExtractConfig(
+        model=model,
+        max_tokens=_positive_int(extract, "max_tokens", 16000, "extract"),
+        effort=effort,
+        bounded_string_max=_positive_int(extract, "bounded_string_max", 64, "extract"),
+        max_input_chars=_positive_int(extract, "max_input_chars", 200_000, "extract"),
+    )
+
+
+def _positive_int(data: dict[str, Any], key: str, default: int, where: str) -> int:
+    value = data.get(key, default)
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        raise ConfigError(f"{where}.{key}는 양의 정수여야 합니다.")
+    return value
 
 
 def _parse_upstreams(data: Any, base_dir: Path) -> dict[str, UpstreamConfig]:

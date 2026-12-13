@@ -90,6 +90,10 @@ def test_policy_from_separate_file(tmp_path):
         (with_(policy={"sinks": {"mail__send_email": {"args": {"to": {"require_magic": True}}}}}), "알 수 없는 규칙"),
         (with_(policy={"sinks": {"mail__send_email": {"extra": 1}}}), "알 수 없는 항목"),
         (with_(policy={"defaults": {"sink": {"on_violation": "allow"}}}), "on_violation"),
+        (with_(handles={"enabled": "yes"}), "handles.enabled"),
+        (with_(handles={"max_items": 0}), "max_items"),
+        (with_(extract={"effort": "huge"}), "effort"),
+        (with_(extract={"api_key": "x"}), "알 수 없는 항목"),
     ],
 )
 def test_invalid_config_rejected(data, message):
@@ -108,4 +112,13 @@ def test_missing_and_malformed_files(tmp_path):
 
 def test_example_config_is_valid():
     cfg = load_config(Path(__file__).resolve().parent.parent / "examples" / "config.yaml")
-    assert set(cfg.upstreams) == {"mail"}
+    assert set(cfg.upstreams) == {"mail", "calendar"}
+    assert cfg.handles.enabled and cfg.extract.model == "claude-opus-5-5"
+
+
+def test_handles_and_extract_defaults():
+    cfg = parse(BASE)
+    assert cfg.handles.enabled is False and cfg.handles.max_items == 256
+    assert cfg.extract.model == "claude-opus-5-5" and cfg.extract.bounded_string_max == 64
+    cfg = parse(with_(handles={"enabled": True, "max_items": 3}, extract={"model": "claude-haiku-5-5", "effort": "low"}))
+    assert cfg.handles.max_items == 3 and cfg.extract.model == "claude-haiku-5-5" and cfg.extract.effort == "low"

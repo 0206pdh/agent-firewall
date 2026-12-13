@@ -10,7 +10,7 @@ AI 에이전트와 MCP 도구 사이에 들어가서, 프롬프트 인젝션에 
 
 ## 상태
 
-2단계(맥락 단위 정책 차단)까지 끝났습니다. 도구 결과에 라벨을 붙이고, 정책에 따라 도구 호출을 허용, 차단하거나 사용자에게 승인을 요청합니다(MCP elicitation). 다음은 3단계(핸들 방식과 격리 추출)입니다.
+3단계(핸들 방식과 격리 추출)까지 구현했습니다. 비신뢰 도구 결과는 내용 대신 핸들(`$h1`)로 돌려주고, 필요한 값은 격리 LLM이 JSON 스키마에 맞게만 뽑습니다. 정책에 따라 도구 호출을 허용, 차단하거나 사용자에게 승인을 요청합니다(MCP elicitation). 실제 격리 LLM 확인과 4단계(정책 다듬기와 사용성)가 남았습니다.
 
 ## 빠른 시작
 
@@ -35,6 +35,16 @@ claude mcp add agent-firewall -- uv run --directory /절대경로/agent-firewall
 ```bash
 jq -c 'select(.event=="tool_call") | {tool, context_label}' audit.jsonl
 ```
+
+### 격리 LLM API 키
+
+`firewall__extract`는 Anthropic API를 부릅니다. 방화벽만 쓰는 환경변수에 키를 넣으세요(Claude Code 자신의 인증에 영향을 주지 않게 하기 위해서입니다).
+
+```powershell
+[Environment]::SetEnvironmentVariable("AGENT_FIREWALL_ANTHROPIC_API_KEY", "<키>", "User")   # 설정 뒤 Claude Code를 다시 시작
+```
+
+모델은 `examples/config.yaml`의 `extract.model`로 바꿉니다(기본 `claude-opus-5-5`). 실제 API 테스트: `AGENT_FIREWALL_LIVE=1 uv run pytest tests/test_live_extract.py`
 
 **사용 조건**: 방화벽은 자신을 거치는 도구만 봅니다. 외부 데이터를 읽는 내장 도구(WebFetch 등)나 다른 MCP 서버를 함께 쓰면 맥락 라벨이 실제보다 낮게 잡힙니다([결정 기록 D8](docs/05_결정기록.md)).
 
