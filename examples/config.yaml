@@ -1,0 +1,25 @@
+# 1단계 예시 설정: 가짜 메일 서버를 감시 모드로 중계합니다.
+# 상대 경로는 이 파일이 있는 폴더 기준이고, 상위 서버도 이 폴더에서 실행됩니다.
+version: 1
+
+upstreams:
+  mail:                                   # 도구 이름 앞에 붙음 (mail__send_email)
+    command: uv
+    args: [run, --quiet, python, servers/fake_mail.py]
+    env: {}
+
+audit:
+  path: ../audit.jsonl
+  full_content: false                     # true면 결과와 인자 전체 기록 (D5, D9)
+  preview_chars: 200
+
+mode: monitor                             # 1단계는 monitor만 지원
+
+policy:
+  principals:
+    user: [me@corp.example]               # D10
+  defaults:
+    source: { integrity: untrusted, readers: [user] }
+  sources:
+    mail__read_inbox: { integrity: untrusted, readers: [user] }
+    mail__read_email: { integrity: untrusted, readers: [user] }

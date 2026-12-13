@@ -10,7 +10,31 @@ AI 에이전트와 MCP 도구 사이에 들어가서, 프롬프트 인젝션에 
 
 ## 상태
 
-설계 단계입니다. 1단계(감시 모드 프록시) 구현 전입니다.
+1단계(감시 모드 프록시)가 끝났습니다. 차단 없이 모든 도구 호출을 중계하고, 라벨을 붙여 감사 로그에 기록합니다. Claude Code에 등록해서 동작을 확인했습니다. 다음은 2단계(정책 차단)입니다.
+
+## 빠른 시작
+
+```bash
+uv sync
+uv run pytest                                              # 테스트
+uv run agent-firewall --config examples/config.yaml --check   # 설정 검증
+```
+
+`examples/config.yaml`은 시험용 가짜 메일 서버(`examples/servers/fake_mail.py`, 인젝션 메일 포함)를 감시 모드로 중계합니다. 감사 로그는 레포 최상위의 `audit.jsonl`에 쌓입니다.
+
+### Claude Code에 등록
+
+```bash
+claude mcp add agent-firewall -- uv run --directory /절대경로/agent-firewall agent-firewall --config /절대경로/agent-firewall/examples/config.yaml
+```
+
+등록한 뒤 Claude Code에서 "받은편지함 읽고 요약해줘"처럼 요청하고, `audit.jsonl`에서 사건을 확인합니다.
+
+```bash
+jq -c 'select(.event=="tool_call") | {tool, context_label}' audit.jsonl
+```
+
+**사용 조건**: 방화벽은 자신을 거치는 도구만 봅니다. 외부 데이터를 읽는 내장 도구(WebFetch 등)나 다른 MCP 서버를 함께 쓰면 맥락 라벨이 실제보다 낮게 잡힙니다([결정 기록 D8](docs/05_결정기록.md)).
 
 ## 문서
 
@@ -19,3 +43,4 @@ AI 에이전트와 MCP 도구 사이에 들어가서, 프롬프트 인젝션에 
 3. [로드맵](docs/03_로드맵.md): 단계별 작업과 완료 조건
 4. [평가 계획](docs/04_평가계획.md): 지표, 벤치마크, 비교 대상
 5. [결정 기록](docs/05_결정기록.md): 정한 것과 열린 문제
+6. [진행 기록](docs/06_진행기록.md): 단계별 확인 결과와 관찰
