@@ -130,7 +130,7 @@ To change the policy, run `uv run agent-firewall init` in a clone. It copies the
 
 The default policy ([`src/agent_firewall/defaults/policy.yaml`](src/agent_firewall/defaults/policy.yaml)):
 
-- Secret files (`.env`, `*.pem`, `~/.ssh`, `~/.aws`, ...) and untrusted data (web, `curl`/`gh` output, MCP results) come back as handles.
+- Secret files (`.env`, `*.pem`, `~/.ssh`, `~/.aws`, ...) and untrusted data (web, `curl`/`gh` output, MCP results, external documents such as PDFs, Office files and `~/Downloads`) come back as handles. This covers skills too: when a skill extracts a PDF with `pypdf` or `pdftotext`, the text becomes a handle.
 - Egress (`curl`, `wget`, `scp`, `git push`, `gh`, `WebFetch`, `Invoke-WebRequest`, ...) requires approval once the agent has actually seen private data.
 - Local work (`ls`, `pytest`, `Edit`, ...) is not checked.
 - Folder-wide `Grep` skips secret files and tells the agent to `Read` them instead (so they become handles).

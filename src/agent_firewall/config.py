@@ -81,6 +81,11 @@ DEFAULT_SECRET_NAMES = (
     ".npmrc", ".pypirc", ".netrc", ".git-credentials", "credentials", "*.kdbx",
 )
 DEFAULT_SECRET_DIRS = ("~/.ssh", "~/.aws", "~/.azure", "~/.config/gcloud", "~/.kube", "~/.docker", "~/.gnupg")
+# 외부에서 들어온 문서: 내용을 공격자가 썼을 수 있으므로 비신뢰 입력으로 봅니다(D34).
+DEFAULT_UNTRUSTED_NAMES = (
+    "*.pdf", "*.doc", "*.docx", "*.xls", "*.xlsx", "*.ppt", "*.pptx", "*.odt", "*.ods", "*.rtf", "*.eml", "*.msg", "*.epub",
+)
+DEFAULT_UNTRUSTED_DIRS = ("~/Downloads",)
 
 
 @dataclass(frozen=True)
@@ -89,6 +94,8 @@ class BuiltinsConfig:
     egress_commands: tuple[str, ...] = DEFAULT_EGRESS_COMMANDS
     secret_names: tuple[str, ...] = DEFAULT_SECRET_NAMES
     secret_dirs: tuple[str, ...] = DEFAULT_SECRET_DIRS
+    untrusted_names: tuple[str, ...] = DEFAULT_UNTRUSTED_NAMES
+    untrusted_dirs: tuple[str, ...] = DEFAULT_UNTRUSTED_DIRS
 
 
 @dataclass(frozen=True)
@@ -191,7 +198,7 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
 
 def _parse_builtins(data: Any) -> BuiltinsConfig:
     builtins = _mapping(data, "builtins")
-    keys = ("fetch_commands", "egress_commands", "secret_names", "secret_dirs")
+    keys = ("fetch_commands", "egress_commands", "secret_names", "secret_dirs", "untrusted_names", "untrusted_dirs")
     _check_keys(builtins, "builtins", optional=set(keys))
     values: dict[str, tuple[str, ...]] = {}
     for key in keys:

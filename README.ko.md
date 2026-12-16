@@ -130,7 +130,7 @@ uv run pytest            # 테스트 184개
 
 기본 정책([`src/agent_firewall/defaults/policy.yaml`](src/agent_firewall/defaults/policy.yaml))
 
-- 비밀 파일(`.env`, `*.pem`, `~/.ssh`, `~/.aws` 등)과 비신뢰 데이터(웹, `curl`/`gh` 출력, MCP 결과)는 핸들로 돌려줍니다.
+- 비밀 파일(`.env`, `*.pem`, `~/.ssh`, `~/.aws` 등)과 비신뢰 데이터(웹, `curl`/`gh` 출력, MCP 결과, PDF·Office 문서·`~/Downloads` 같은 외부 문서)는 핸들로 돌려줍니다. 스킬도 마찬가지입니다. 스킬이 `pypdf`나 `pdftotext`로 PDF를 뽑으면 그 텍스트가 핸들이 됩니다.
 - 에이전트가 비공개 데이터를 실제로 본 뒤에는, 외부로 보내는 명령(`curl`, `wget`, `scp`, `git push`, `gh`, `WebFetch`, `Invoke-WebRequest` 등)에 승인이 필요합니다.
 - 로컬 작업(`ls`, `pytest`, `Edit` 등)은 검사하지 않습니다.
 - 폴더 전체 `Grep`은 비밀 파일을 빼고 검색하고, 그 파일은 `Read`로 읽으라고 안내합니다(읽으면 핸들이 됨).

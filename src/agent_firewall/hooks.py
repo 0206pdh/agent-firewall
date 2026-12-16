@@ -33,6 +33,7 @@ PATH_ARGS = ("file_path", "path", "notebook_path")
 SEARCH_TOOLS = frozenset({"Grep"})  # 결과에 여러 파일의 내용이 섞임. Glob은 파일 이름만 돌려주므로 제외
 SECRET_LABEL = Label(Integrity.TRUSTED, Readers.of("user"))
 WEB_LABEL = Label(Integrity.UNTRUSTED, Readers.public())
+DOCUMENT_LABEL = Label(Integrity.UNTRUSTED, Readers.of("user"))  # 외부 문서: 공격자가 썼을 수 있고, 내용은 비공개일 수 있음(D34)
 
 _SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]|\$\(|`")
 _PREFIX_WORDS = frozenset({"sudo", "env", "nohup", "time", "command", "exec", "xargs", "(", "{", "&", "!"})
@@ -71,24 +72,37 @@ def command_matches(command: str, entries: tuple[str, ...]) -> bool:
     return any(first in singles or f"{first} {second}" in pairs for first, second in command_heads(command))
 
 
-def is_secret_path(value: str, cwd: str, rules: BuiltinsConfig) -> bool:
+def _path_matches(value: str, cwd: str, names: tuple[str, ...], dirs: tuple[str, ...]) -> bool:
     if not value or len(value) > 1024:
         return False
     path = Path(os.path.expanduser(value))
     if not path.is_absolute():
         path = Path(cwd or ".") / path
-    if any(fnmatch.fnmatch(path.name, pattern) for pattern in rules.secret_names):
+    if any(fnmatch.fnmatch(path.name, pattern) for pattern in names):
         return True
     resolved = os.path.normcase(os.path.abspath(path))
-    for directory in rules.secret_dirs:
+    for directory in dirs:
         base = os.path.normcase(os.path.abspath(os.path.expanduser(directory)))
         if resolved == base or resolved.startswith(base + os.sep):
             return True
     return False
 
 
+def is_secret_path(value: str, cwd: str, rules: BuiltinsConfig) -> bool:
+    return _path_matches(value, cwd, rules.secret_names, rules.secret_dirs)
+
+
+def is_untrusted_path(value: str, cwd: str, rules: BuiltinsConfig) -> bool:
+    """외부에서 들어온 문서(PDF, Office, 메일 파일, 내려받은 파일)인지(D34)."""
+    return _path_matches(value, cwd, rules.untrusted_names, rules.untrusted_dirs)
+
+
 def mentions_secret(command: str, cwd: str, rules: BuiltinsConfig) -> bool:
     return any(is_secret_path(token, cwd, rules) for token in _TOKEN_SPLIT.split(command) if token)
+
+
+def mentions_untrusted(command: str, cwd: str, rules: BuiltinsConfig) -> bool:
+    return any(is_untrusted_path(token, cwd, rules) for token in _TOKEN_SPLIT.split(command) if token)
 
 
 _RESULT_SPLIT = re.compile(r"[\s'\"=<>|;&(),`:\\/]+")
@@ -118,10 +132,14 @@ def builtin_result_label(
             labels.append(WEB_LABEL)
         if mentions_secret(command, cwd, rules):
             labels.append(SECRET_LABEL)
+        if mentions_untrusted(command, cwd, rules):
+            labels.append(DOCUMENT_LABEL)  # 스킬 스크립트(pypdf, pdftotext 등)로 문서를 읽는 경우
     for key in PATH_ARGS:
         value = tool_input.get(key)
         if isinstance(value, str) and is_secret_path(value, cwd, rules):
             labels.append(SECRET_LABEL)
+        if isinstance(value, str) and is_untrusted_path(value, cwd, rules):
+            labels.append(DOCUMENT_LABEL)
     if tool in SEARCH_TOOLS and response_text and mentions_secret_name(response_text, rules):
         # 폴더 전체 검색 결과에 비밀 파일이 섞였으면 그 내용을 본 것으로 봅니다.
         labels.append(SECRET_LABEL)
