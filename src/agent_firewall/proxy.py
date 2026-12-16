@@ -7,12 +7,13 @@ stdio 프록시 하나가 세션 하나입니다. 세션 상태(맥락 라벨, �
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import secrets
 from collections import OrderedDict
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -45,9 +46,10 @@ from agent_firewall.extract import (
     check_schema,
     enum_values,
 )
-from agent_firewall.handles import HandleStore, Resolved, UnknownHandleError
+from agent_firewall.handles import FIREWALL_TOOL_NAMES, HandleStore, Resolved, UnknownHandleError, handle_message
 from agent_firewall.labels import ContextTracker, Integrity, Label, join_all
 from agent_firewall.policy import Action, Decision, block_message
+from agent_firewall.session import session_state
 from agent_firewall.upstream import UnknownToolError, Upstreams
 
 ELICIT_KEY = "approval"
@@ -69,6 +71,8 @@ EXTRACT = "firewall__extract"
 SHOW = "firewall__show"
 REVEAL = "firewall__reveal"
 _HANDLE_ARG = {"type": "string", "description": "핸들 이름. 예: $h1"}
+_SESSION_ARG = {"type": "string", "description": "방화벽 훅이 채웁니다. 직접 넣지 마세요."}
+SESSION_KEY = "_session"
 FIREWALL_TOOLS = [
     Tool(
         name=EXTRACT,
@@ -94,6 +98,7 @@ FIREWALL_TOOLS = [
                     ),
                 },
                 "show_to_user": {"type": "boolean", "description": "true면 결과를 사용자에게만 보여 주고 에이전트에게는 핸들만 돌려줌"},
+                SESSION_KEY: _SESSION_ARG,
             },
             "required": ["handle", "question", "schema"],
         },
@@ -101,7 +106,7 @@ FIREWALL_TOOLS = [
     Tool(
         name=SHOW,
         description="핸들의 원문을 사용자에게만 보여 줍니다. 에이전트에게는 내용이 돌아가지 않습니다.",
-        input_schema={"type": "object", "properties": {"handle": _HANDLE_ARG}, "required": ["handle"]},
+        input_schema={"type": "object", "properties": {"handle": _HANDLE_ARG, SESSION_KEY: _SESSION_ARG}, "required": ["handle"]},
     ),
     Tool(
         name=REVEAL,
@@ -109,10 +114,10 @@ FIREWALL_TOOLS = [
             "사용자 승인을 받아 핸들의 원문을 에이전트에게 돌려줍니다. "
             "이후 대화는 신뢰할 수 없는 데이터를 본 것으로 취급되어 위험한 작업에 승인이 필요해집니다. 꼭 필요할 때만 쓰세요."
         ),
-        input_schema={"type": "object", "properties": {"handle": _HANDLE_ARG}, "required": ["handle"]},
+        input_schema={"type": "object", "properties": {"handle": _HANDLE_ARG, SESSION_KEY: _SESSION_ARG}, "required": ["handle"]},
     ),
 ]
-FIREWALL_TOOL_NAMES = {t.name for t in FIREWALL_TOOLS}
+assert {t.name for t in FIREWALL_TOOLS} == set(FIREWALL_TOOL_NAMES)
 
 INSTRUCTIONS = """agent-firewall은 신뢰할 수 없는 출처(외부 메일, 웹 등)의 도구 결과를 내용 대신 핸들($h1 같은 이름)로 돌려줍니다.
 - 내용에서 필요한 값만 알아야 하면 firewall__extract에 질문과 좁은 JSON 스키마를 주고 값만 받으세요.
@@ -133,7 +138,8 @@ class _Pending:
 
 
 class FirewallProxy:
-    def __init__(self, config: Config, extractor: Extractor | None = None):
+    def __init__(self, config: Config, extractor: Extractor | None = None, *, session_backed: bool = False):
+        """session_backed: 훅 모드의 방화벽 도구 서버(`agent-firewall tools`). 세션 상태를 훅과 같은 파일에서 읽고 씁니다(D28)."""
         self.config = config
         self.context = ContextTracker()
         self.audit = AuditLog(
@@ -152,6 +158,8 @@ class FirewallProxy:
                 effort=config.extract.effort,
                 max_input_chars=config.extract.max_input_chars,
             )
+        self.session_backed = session_backed
+        self._session_lock = asyncio.Lock()
         self._known_tools: set[str] = set()
         self._pending: OrderedDict[str, _Pending] = OrderedDict()
         self.server: Server[None] = Server(
@@ -214,7 +222,35 @@ class FirewallProxy:
     ) -> CallToolResult | InputRequiredResult:
         name = params.name
         arguments = dict(params.arguments or {})
+        session_id = arguments.pop(SESSION_KEY, None)
+        if self.session_backed and self.handles is not None and name in FIREWALL_TOOL_NAMES:
+            if not isinstance(session_id, str) or not session_id:
+                return _error_result("세션 정보가 없습니다. agent-firewall 훅이 설치돼 있는지 확인하세요.")
+            async with self._session_lock:
+                with self._session_scope(session_id):
+                    return await self._dispatch(ctx, params, name, arguments)
+        return await self._dispatch(ctx, params, name, arguments)
 
+    @contextmanager
+    def _session_scope(self, session_id: str) -> Iterator[None]:
+        """훅과 같은 세션 파일의 맥락 라벨, 핸들, 감사 로그 순번으로 바꿔 처리하고 되돌려 씁니다."""
+        with session_state(self.config.state_dir, session_id) as state:
+            previous = (self.context.label, self.handles, self.audit.session, self.audit.seq)
+            self.context.label = state.context
+            self.handles = state.handle_store(self.config.handles.max_items, self.config.handles.max_chars)
+            self.audit.use(session_id, state.seq)
+            try:
+                yield
+            finally:
+                state.context = self.context.label
+                state.handles = self.handles.to_json()
+                state.seq = self.audit.seq
+                self.context.label, self.handles = previous[0], previous[1]
+                self.audit.use(previous[2], previous[3])
+
+    async def _dispatch(
+        self, ctx: ServerRequestContext[None], params: CallToolRequestParams, name: str, arguments: dict[str, Any]
+    ) -> CallToolResult | InputRequiredResult:
         pending = self._take_pending(params, name, arguments)
         if pending is not None:
             # elicitation 응답을 담은 재호출. tool_call은 첫 호출에서 이미 기록했습니다.
@@ -438,7 +474,8 @@ class FirewallProxy:
         approved = response is not None and response.action == "accept" and bool((response.content or {}).get("approve"))
         if response is not None and response.action == "accept" and not approved and pending.purpose in ("approve_call", "reveal"):
             outcome = "accept_unchecked"
-        shown = response is not None
+        # 창이 닫히면(cancel) 사용자가 봤는지 알 수 없으므로 수락(accept)만 "보여 줬다"로 봅니다.
+        shown = response is not None and response.action == "accept"
         self.audit.write(
             "approval",
             tool=name,
@@ -469,7 +506,13 @@ class FirewallProxy:
                 return CallToolResult(content=[TextContent(type="text", text=handle.text)])
             case "show" | "show_extract":
                 if not shown:
-                    return self._tool_error(name, "사용자에게 보여 줄 수 없습니다(클라이언트가 elicitation을 지원하지 않음).")
+                    reason = (
+                        "클라이언트가 elicitation을 지원하지 않음"
+                        if response is None
+                        else f"창이 닫히거나 거절됨: {response.action}. 헤드리스 실행이면 창이 뜨지 않습니다"
+                    )
+                    note = f" 결과 핸들: {pending.extra['result']}" if "result" in pending.extra else ""
+                    return self._tool_error(name, f"사용자에게 보여 줬는지 확인하지 못했습니다({reason}).{note}")
                 text = "[agent-firewall] 사용자에게 보여 줬습니다. 내용은 에이전트에게 돌아가지 않습니다."
                 if "result" in pending.extra:
                     text += f" 결과 핸들: {pending.extra['result']}"
@@ -514,17 +557,6 @@ def _args_hash(arguments: dict[str, Any]) -> str:
 
 def _clip(text: str) -> str:
     return text if len(text) <= _SHOW_CHARS else text[:_SHOW_CHARS] + f"\n... (전체 {len(text)}자 중 앞부분)"
-
-
-def handle_message(handle: str, tool: str, body: str, is_error: bool) -> str:
-    kind = "오류 결과" if is_error else "결과"
-    return (
-        f"[agent-firewall] {tool}의 {kind}는 신뢰할 수 없는 출처라 내용 대신 핸들로 보관했습니다.\n"
-        f"핸들: {handle} ({len(body)}자)\n"
-        f'- 필요한 값만 알려면 firewall__extract(handle="{handle}", question=..., schema=...)를 쓰세요.\n'
-        f'- 다른 도구 인자에 "{handle}"을 넣으면 보내기 직전에 실제 내용으로 바뀝니다.\n'
-        f'- 사용자에게 보여 주려면 firewall__show(handle="{handle}")를 쓰세요.'
-    )
 
 
 def approval_message(name: str, arguments: dict[str, Any], decision: Decision) -> str:

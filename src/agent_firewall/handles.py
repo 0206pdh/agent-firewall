@@ -13,6 +13,7 @@ from typing import Any
 
 from agent_firewall.labels import Label
 
+FIREWALL_TOOL_NAMES = ("firewall__extract", "firewall__show", "firewall__reveal")
 HANDLE_REF = re.compile(r"\$h(\d+)(?:\.([A-Za-z_][A-Za-z0-9_]*))?")
 _MIN_TAINT_CHARS = 4
 
@@ -57,6 +58,30 @@ class HandleStore:
             _, old = self._handles.popitem(last=False)
             self._chars -= len(old.text)
         return handle
+
+    def to_json(self) -> dict[str, Any]:
+        """훅 모드의 세션 파일에 저장하기 위한 형태(D26)."""
+        return {
+            "next": self._next,
+            "handles": [
+                {"name": h.name, "label": h.label.to_json(), "source": h.source, "text": h.text, "data": h.data}
+                for h in self._handles.values()
+            ],
+            "tainted": [[value, label.to_json()] for value, label in self._tainted.items()],
+        }
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any] | None, *, max_items: int = 256, max_chars: int = 1_000_000) -> HandleStore:
+        store = cls(max_items=max_items, max_chars=max_chars)
+        if not data:
+            return store
+        for item in data.get("handles", []):
+            handle = Handle(item["name"], Label.from_json(item["label"]), item["source"], item["text"], item.get("data"))
+            store._handles[handle.name] = handle
+            store._chars += len(handle.text)
+        store._next = int(data.get("next", len(store._handles) + 1))
+        store._tainted = {value: Label.from_json(label) for value, label in data.get("tainted", [])}
+        return store
 
     def get(self, name: str) -> Handle | None:
         return self._handles.get(name.strip())
@@ -121,3 +146,17 @@ def _strings(value: Any) -> list[str]:
     if isinstance(value, dict):
         return [s for v in value.values() for s in _strings(v)]
     return []
+
+
+def handle_message(handle: str, tool: str, body: str, is_error: bool = False) -> str:
+    """에이전트에게 내용 대신 돌려주는 핸들 안내(D19)."""
+    kind = "오류 결과" if is_error else "결과"
+    return "\n".join(
+        [
+            f"[agent-firewall] {tool}의 {kind}는 신뢰할 수 없거나 비공개인 데이터라 내용 대신 핸들로 보관했습니다.",
+            f"핸들: {handle} ({len(body)}자)",
+            f'- 필요한 값만 알려면 firewall__extract(handle="{handle}", question=..., schema=...)를 쓰세요.',
+            f'- MCP 도구 인자에 "{handle}"을 넣으면 보내기 직전에 실제 내용으로 바뀝니다(셸 명령에서는 바뀌지 않습니다).',
+            f'- 사용자에게 보여 주려면 firewall__show(handle="{handle}")를 쓰세요.',
+        ]
+    )

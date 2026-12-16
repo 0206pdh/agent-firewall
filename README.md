@@ -41,8 +41,14 @@ jq -c 'select(.event=="tool_call") | {tool, context_label}' audit.jsonl
 MCP 서버뿐 아니라 스킬이 쓰는 내장 도구(Read, Bash, WebFetch 등)까지 덮으려면 훅으로 붙입니다. 프록시 없이 기존 MCP 설정을 그대로 둔 채 동작합니다([결정 기록 D26, D27](docs/05_결정기록.md)).
 
 1. `examples/claude-code-settings.json`의 `<레포 절대경로>`를 바꿔 Claude Code 설정(`~/.claude/settings.json` 또는 프로젝트의 `.claude/settings.json`)의 `hooks`에 넣습니다.
-2. 정책은 `examples/policies/claude-code.yaml`이 기본입니다. 비밀 파일을 읽은 뒤 외부로 보내는 명령(`curl`, `git push`, `WebFetch` 등)에 승인을 요구합니다.
-3. 감사 로그는 `audit-hooks.jsonl`, 세션 상태는 `~/.agent-firewall/sessions`에 쌓입니다.
+2. 방화벽 도구 서버(`firewall__extract`, `firewall__show`, `firewall__reveal`)를 등록합니다.
+   ```bash
+   claude mcp add agent-firewall-tools -- uv run --quiet --directory <레포 절대경로> agent-firewall tools --config <레포 절대경로>/examples/claude-code.yaml
+   ```
+3. 정책은 `examples/policies/claude-code.yaml`이 기본입니다.
+   - 비밀 파일(`.env`, `~/.ssh` 등)과 비신뢰 데이터(웹, `curl`/`gh` 출력, MCP 결과)는 에이전트에게 내용 대신 핸들(`$h1`)로 돌려줍니다. 필요한 값은 `firewall__extract`로 꺼냅니다.
+   - 비밀을 직접 본 뒤 외부로 보내는 명령(`curl`, `git push`, `WebFetch` 등)에는 승인을 요구합니다.
+4. 감사 로그는 `audit-hooks.jsonl`, 세션 상태(핸들 포함)는 `~/.agent-firewall/sessions`에 쌓입니다.
 
 ### 격리 LLM API 키
 
