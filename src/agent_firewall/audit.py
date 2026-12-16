@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import IO, Any
+from agent_firewall.i18n import tr
 
 KST = timezone(timedelta(hours=9))
 
@@ -56,9 +57,9 @@ class AuditLog:
 
     def write(self, event: str, **fields: Any) -> dict[str, Any]:
         if event not in EVENTS:
-            raise ValueError(f"알 수 없는 사건 종류: {event}")
+            raise ValueError(tr(f"Unknown event type: {event}", f"알 수 없는 사건 종류: {event}"))
         if self._file is None:
-            raise RuntimeError("감사 로그가 열려 있지 않습니다.")
+            raise RuntimeError(tr("The audit log is not open.", "감사 로그가 열려 있지 않습니다."))
         self._seq += 1
         record = {
             "ts": datetime.now(KST).isoformat(timespec="seconds"),

@@ -1,6 +1,7 @@
 # Claude Code 훅 모드 설정 (05_결정기록 D26). 상위 서버를 띄우지 않으므로 upstreams가 없습니다.
 # 등록: 훅은 examples/claude-code-settings.json, 방화벽 도구 서버는 README의 "Claude Code 훅 모드" 참고
 version: 1
+language: en                              # 메시지 언어: en(기본) 또는 ko (D30)
 
 audit:
   path: ../audit-hooks.jsonl

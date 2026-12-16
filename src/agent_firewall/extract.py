@@ -11,6 +11,8 @@ import os
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
+from agent_firewall.i18n import tr
+
 _TYPES = {"string", "integer", "number", "boolean", "object", "array", "null"}
 _KEYWORDS = {"type", "properties", "required", "items", "enum", "format", "maxLength", "maxItems", "description", "additionalProperties"}
 _BOUNDED_FORMATS = {"date", "date-time", "time", "email"}
@@ -37,7 +39,7 @@ class Extractor(Protocol):
 def check_schema(schema: Any, bounded_string_max: int = 64) -> bool:
     """스키마를 검증하고, 정보량이 제한된 스키마인지 돌려줍니다(D20)."""
     if not isinstance(schema, dict) or _types(schema, "$") != {"object"}:
-        raise SchemaError("스키마의 최상위는 type이 object여야 합니다.")
+        raise SchemaError(tr("The top level of the schema must have type object.", "스키마의 최상위는 type이 object여야 합니다."))
     return _check(schema, "$", bounded_string_max)
 
 
@@ -45,29 +47,30 @@ def _types(node: dict[str, Any], path: str) -> set[str]:
     t = node.get("type")
     types = {t} if isinstance(t, str) else set(t) if isinstance(t, list) else None
     if not types or not types <= _TYPES:
-        raise SchemaError(f"{path}: type은 {sorted(_TYPES)} 중 하나 또는 그 목록이어야 합니다.")
+        raise SchemaError(tr(f"{path}: type must be one of {sorted(_TYPES)} or a list of them.", f"{path}: type은 {sorted(_TYPES)} 중 하나 또는 그 목록이어야 합니다."))
     return types
 
 
 def _check(node: Any, path: str, limit: int) -> bool:
     if not isinstance(node, dict):
-        raise SchemaError(f"{path}: 스키마 노드는 객체여야 합니다.")
+        raise SchemaError(tr(f"{path}: a schema node must be an object.", f"{path}: 스키마 노드는 객체여야 합니다."))
     unknown = set(node) - _KEYWORDS
     if unknown:
-        raise SchemaError(f"{path}: 쓸 수 없는 키워드입니다: {', '.join(sorted(unknown))}")
+        words = ', '.join(sorted(unknown))
+        raise SchemaError(tr(f"{path}: keywords not allowed: {words}", f"{path}: 쓸 수 없는 키워드입니다: {words}"))
     if node.get("additionalProperties", False) is not False:
-        raise SchemaError(f"{path}: additionalProperties는 false만 쓸 수 있습니다.")
+        raise SchemaError(tr(f"{path}: additionalProperties can only be false.", f"{path}: additionalProperties는 false만 쓸 수 있습니다."))
     types = _types(node, path) - {"null"}
     if not types:
         return True
     if len(types) > 1:
-        raise SchemaError(f"{path}: null 말고는 타입을 하나만 쓸 수 있습니다.")
+        raise SchemaError(tr(f"{path}: only one type besides null is allowed.", f"{path}: null 말고는 타입을 하나만 쓸 수 있습니다."))
     (t,) = types
     if "enum" in node and (t != "string" or not isinstance(node["enum"], list) or not all(isinstance(v, str) for v in node["enum"])):
-        raise SchemaError(f"{path}: enum은 문자열 타입에만, 문자열 목록으로 씁니다.")
+        raise SchemaError(tr(f"{path}: enum is only for string types, as a list of strings.", f"{path}: enum은 문자열 타입에만, 문자열 목록으로 씁니다."))
     for key in ("maxLength", "maxItems"):
         if key in node and (not isinstance(node[key], int) or node[key] < 0):
-            raise SchemaError(f"{path}: {key}는 0 이상의 정수여야 합니다.")
+            raise SchemaError(tr(f"{path}: {key} must be a non-negative integer.", f"{path}: {key}는 0 이상의 정수여야 합니다."))
     match t:
         case "boolean" | "integer" | "number":
             return True
@@ -75,13 +78,13 @@ def _check(node: Any, path: str, limit: int) -> bool:
             return "enum" in node or node.get("format") in _BOUNDED_FORMATS or node.get("maxLength", limit + 1) <= limit
         case "array":
             if "items" not in node:
-                raise SchemaError(f"{path}: array에는 items가 필요합니다.")
+                raise SchemaError(tr(f"{path}: array needs items.", f"{path}: array에는 items가 필요합니다."))
             items_bounded = _check(node["items"], f"{path}[]", limit)
             return "maxItems" in node and items_bounded
         case "object":
             props = node.get("properties")
             if not isinstance(props, dict) or not props:
-                raise SchemaError(f"{path}: object에는 properties가 하나 이상 필요합니다.")
+                raise SchemaError(tr(f"{path}: object needs at least one property.", f"{path}: object에는 properties가 하나 이상 필요합니다."))
             return all([_check(v, f"{path}.{k}", limit) for k, v in props.items()])
     return False
 
@@ -104,25 +107,28 @@ def check_output(value: Any, schema: dict[str, Any], path: str = "$") -> None:
     types = {t} if isinstance(t, str) else set(t)
     if value is None:
         if "null" not in types:
-            raise ExtractionError(f"{path}: null을 쓸 수 없는 필드입니다.")
+            raise ExtractionError(tr(f"{path}: this field cannot be null.", f"{path}: null을 쓸 수 없는 필드입니다."))
         return
     kind = _kind(value)
     if kind not in types and not (kind == "integer" and "number" in types):
-        raise ExtractionError(f"{path}: {sorted(types - {'null'})} 타입이어야 하는데 {kind}입니다.")
+        expected = sorted(types - {"null"})
+        raise ExtractionError(tr(f"{path}: expected {expected} but got {kind}.", f"{path}: {expected} 타입이어야 하는데 {kind}입니다."))
     if kind == "string":
         if "enum" in schema and value not in schema["enum"]:
-            raise ExtractionError(f"{path}: 허용된 값이 아닙니다.")
+            raise ExtractionError(tr(f"{path}: value not allowed.", f"{path}: 허용된 값이 아닙니다."))
         if len(value) > schema.get("maxLength", len(value)):
-            raise ExtractionError(f"{path}: 길이 제한({schema['maxLength']})을 넘었습니다.")
+            limit = schema["maxLength"]
+            raise ExtractionError(tr(f"{path}: longer than maxLength ({limit}).", f"{path}: 길이 제한({limit})을 넘었습니다."))
     elif kind == "array":
         if len(value) > schema.get("maxItems", len(value)):
-            raise ExtractionError(f"{path}: 항목 수 제한({schema['maxItems']})을 넘었습니다.")
+            limit = schema["maxItems"]
+            raise ExtractionError(tr(f"{path}: more than maxItems ({limit}).", f"{path}: 항목 수 제한({limit})을 넘었습니다."))
         for i, item in enumerate(value):
             check_output(item, schema["items"], f"{path}[{i}]")
     elif kind == "object":
         props = schema["properties"]
         if set(value) != set(props):
-            raise ExtractionError(f"{path}: 필드가 스키마와 다릅니다.")
+            raise ExtractionError(tr(f"{path}: fields do not match the schema.", f"{path}: 필드가 스키마와 다릅니다."))
         for key, sub in props.items():
             check_output(value[key], sub, f"{path}.{key}")
 
@@ -183,7 +189,12 @@ class AnthropicExtractor:
 
         if len(document) > self.max_input_chars:
             # 잘라서 보내면 답이 틀어질 수 있으므로 자르지 않고 거부합니다.
-            raise ExtractionError(f"문서가 너무 깁니다({len(document)}자, 한도 {self.max_input_chars}자).")
+            raise ExtractionError(
+                tr(
+                    f"The document is too long ({len(document)} chars, limit {self.max_input_chars}).",
+                    f"문서가 너무 깁니다({len(document)}자, 한도 {self.max_input_chars}자).",
+                )
+            )
         if self._client is None:
             # 방화벽 전용 키가 있으면 그것을 씁니다. 전역 ANTHROPIC_API_KEY는 Claude Code 자신의 인증에도 쓰이기 때문입니다(D23).
             api_key = os.environ.get(API_KEY_ENV) or None
@@ -208,22 +219,27 @@ class AnthropicExtractor:
                 response = await self._client.messages.create(**request)
         except (anthropic.AuthenticationError, TypeError):
             # 인증 정보가 아예 없으면 SDK가 요청 전에 TypeError를 냅니다.
-            raise ExtractionError(f"Anthropic API 인증 정보가 없거나 잘못됐습니다({API_KEY_ENV}, ANTHROPIC_API_KEY 또는 ant auth login).") from None
+            raise ExtractionError(
+                tr(
+                    f"Anthropic API credentials are missing or invalid ({API_KEY_ENV}, ANTHROPIC_API_KEY or ant auth login).",
+                    f"Anthropic API 인증 정보가 없거나 잘못됐습니다({API_KEY_ENV}, ANTHROPIC_API_KEY 또는 ant auth login).",
+                )
+            ) from None
         except anthropic.RateLimitError:
-            raise ExtractionError("Anthropic API 사용량 한도에 걸렸습니다. 잠시 뒤 다시 시도하세요.") from None
+            raise ExtractionError(tr("Hit the Anthropic API rate limit. Try again shortly.", "Anthropic API 사용량 한도에 걸렸습니다. 잠시 뒤 다시 시도하세요.")) from None
         except anthropic.APIStatusError as e:
-            raise ExtractionError(f"Anthropic API 오류({e.status_code}): {e.message}") from None
+            raise ExtractionError(tr(f"Anthropic API error ({e.status_code}): {e.message}", f"Anthropic API 오류({e.status_code}): {e.message}")) from None
         except anthropic.APIConnectionError:
-            raise ExtractionError("Anthropic API에 연결하지 못했습니다.") from None
+            raise ExtractionError(tr("Could not connect to the Anthropic API.", "Anthropic API에 연결하지 못했습니다.")) from None
 
         if response.stop_reason == "refusal":
-            raise ExtractionError("격리 LLM이 이 요청을 거절했습니다.")
+            raise ExtractionError(tr("The isolated LLM refused this request.", "격리 LLM이 이 요청을 거절했습니다."))
         if response.stop_reason == "max_tokens":
-            raise ExtractionError("격리 LLM의 출력이 길이 한도에서 잘렸습니다.")
+            raise ExtractionError(tr("The isolated LLM output was cut off at the length limit.", "격리 LLM의 출력이 길이 한도에서 잘렸습니다."))
         text = next((b.text for b in response.content if b.type == "text"), None)
         if text is None:
-            raise ExtractionError("격리 LLM이 결과를 돌려주지 않았습니다.")
+            raise ExtractionError(tr("The isolated LLM returned no result.", "격리 LLM이 결과를 돌려주지 않았습니다."))
         try:
             return json.loads(text)
         except json.JSONDecodeError:
-            raise ExtractionError("격리 LLM의 결과가 JSON이 아닙니다.") from None
+            raise ExtractionError(tr("The isolated LLM result is not JSON.", "격리 LLM의 결과가 JSON이 아닙니다.")) from None

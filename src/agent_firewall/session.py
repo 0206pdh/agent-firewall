@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_firewall.handles import HandleStore
+from agent_firewall.i18n import tr
 from agent_firewall.labels import TRUSTED_PUBLIC, Label
 
 _LOCK_TIMEOUT = 30.0
@@ -70,7 +71,7 @@ def session_state(state_dir: Path, session_id: str) -> Iterator[SessionState]:
             except FileNotFoundError:
                 continue
             if time.monotonic() > deadline:
-                raise TimeoutError(f"세션 상태 잠금을 얻지 못했습니다: {lock}") from None
+                raise TimeoutError(tr(f"Could not lock the session state: {lock}", f"세션 상태 잠금을 얻지 못했습니다: {lock}")) from None
             time.sleep(0.02)
     try:
         state = SessionState.from_json(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else SessionState()

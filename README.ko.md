@@ -112,6 +112,7 @@ uv run pytest            # 테스트 166개
    claude mcp add agent-firewall-tools -- uv run --quiet --directory /ABS/PATH/TO/agent-firewall agent-firewall tools --config /ABS/PATH/TO/agent-firewall/examples/claude-code.yaml
    ```
 3. Claude Code를 다시 시작합니다. 감사 로그는 `audit-hooks.jsonl`, 세션 상태는 `~/.agent-firewall/sessions`에 쌓입니다.
+4. 메시지를 한국어로 보려면 `examples/claude-code.yaml`의 `language`를 `ko`로 바꿉니다.
 
 기본 정책은 [`examples/policies/claude-code.yaml`](examples/policies/claude-code.yaml)입니다.
 
@@ -177,7 +178,7 @@ sinks:                                       # 호출 실행 전 검사
 
 ## 상태와 로드맵
 
-알파 단계입니다. Windows 11, Claude Code 2.1.346에서 만들고 시험했습니다. 에이전트와 사용자에게 보이는 방화벽 메시지는 현재 **한국어**이고, 영어 메시지를 추가할 계획입니다.
+알파 단계입니다. Windows 11, Claude Code 2.1.346에서 만들고 시험했습니다. 에이전트와 사용자에게 보이는 메시지는 기본이 영어이고, 설정에 `language: ko`를 넣으면 한국어로 나옵니다.
 
 | 단계 | | |
 |---|---|---|

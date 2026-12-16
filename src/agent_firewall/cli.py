@@ -9,6 +9,7 @@ import sys
 from mcp.server.stdio import stdio_server
 
 from agent_firewall import __version__
+from agent_firewall.i18n import tr
 from agent_firewall.config import ConfigError, load_config
 from agent_firewall.proxy import FirewallProxy
 
@@ -27,20 +28,20 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["tools"]:
         return tools_main(argv[1:])
 
-    parser = argparse.ArgumentParser(prog="agent-firewall", description="MCP 프록시 방화벽 (stdio). 훅 모드: agent-firewall hook --config <파일>")
-    parser.add_argument("--config", "-c", required=True, help="설정 파일(YAML) 경로")
-    parser.add_argument("--check", action="store_true", help="설정만 검증하고 종료")
+    parser = argparse.ArgumentParser(prog="agent-firewall", description="MCP proxy firewall (stdio). Hook mode: agent-firewall hook --config <file>; tool server: agent-firewall tools --config <file>")
+    parser.add_argument("--config", "-c", required=True, help="config file (YAML)")
+    parser.add_argument("--check", action="store_true", help="validate the config and exit")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
 
     try:
         config = load_config(args.config)
     except ConfigError as e:
-        print(f"agent-firewall: 설정 오류: {e}", file=sys.stderr)
+        print(tr(f"agent-firewall: config error: {e}", f"agent-firewall: 설정 오류: {e}"), file=sys.stderr)
         return 2
 
     if args.check:
-        print(f"설정이 올바릅니다: {config.path}", file=sys.stderr)
+        print(tr(f"Config is valid: {config.path}", f"설정이 올바릅니다: {config.path}"), file=sys.stderr)
         return 0
 
     asyncio.run(serve(FirewallProxy(config)))
@@ -51,24 +52,24 @@ def hook_main(argv: list[str]) -> int:
     """Claude Code 훅: 사건 JSON을 표준 입력으로 받고 결과 JSON을 표준 출력으로 씁니다(D26)."""
     from agent_firewall import hooks
 
-    parser = argparse.ArgumentParser(prog="agent-firewall hook", description="Claude Code PreToolUse/PostToolUse 훅")
-    parser.add_argument("--config", "-c", required=True, help="설정 파일(YAML) 경로")
+    parser = argparse.ArgumentParser(prog="agent-firewall hook", description="Claude Code PreToolUse/PostToolUse hook")
+    parser.add_argument("--config", "-c", required=True, help="config file (YAML)")
     args = parser.parse_args(argv)
     return hooks.main(args.config)
 
 
 def tools_main(argv: list[str]) -> int:
     """훅 모드의 방화벽 도구 서버(firewall__extract/show/reveal). 훅과 세션 상태를 함께 씁니다(D28)."""
-    parser = argparse.ArgumentParser(prog="agent-firewall tools", description="훅 모드용 방화벽 도구 MCP 서버 (stdio)")
-    parser.add_argument("--config", "-c", required=True, help="훅 모드 설정 파일(YAML) 경로")
+    parser = argparse.ArgumentParser(prog="agent-firewall tools", description="firewall tool MCP server for hook mode (stdio)")
+    parser.add_argument("--config", "-c", required=True, help="hook-mode config file (YAML)")
     args = parser.parse_args(argv)
     try:
         config = load_config(args.config)
     except ConfigError as e:
-        print(f"agent-firewall: 설정 오류: {e}", file=sys.stderr)
+        print(tr(f"agent-firewall: config error: {e}", f"agent-firewall: 설정 오류: {e}"), file=sys.stderr)
         return 2
     if not config.handles.enabled:
-        print("agent-firewall: 설정 오류: tools는 handles.enabled: true가 필요합니다.", file=sys.stderr)
+        print(tr("agent-firewall: config error: tools needs handles.enabled: true.", "agent-firewall: 설정 오류: tools는 handles.enabled: true가 필요합니다."), file=sys.stderr)
         return 2
     asyncio.run(serve(FirewallProxy(config, session_backed=True)))
     return 0
@@ -82,7 +83,7 @@ def exec_main(argv: list[str]) -> int:
     parser.add_argument("--config", required=True)
     parser.add_argument("--session", required=True)
     parser.add_argument("--tool", required=True)
-    parser.add_argument("--b64", required=True, help="원래 명령(base64)")
+    parser.add_argument("--b64", required=True, help="original command (base64)")
     args = parser.parse_args(argv)
     return hooks.exec_main(args.config, args.session, args.tool, args.b64)
 

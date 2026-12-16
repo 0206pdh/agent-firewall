@@ -21,6 +21,7 @@ from typing import Any
 from agent_firewall.audit import AuditLog
 from agent_firewall.config import BUILTIN_SERVER, SEPARATOR, BuiltinsConfig, Config, load_config
 from agent_firewall.handles import FIREWALL_TOOL_NAMES, HandleStore, UnknownHandleError, handle_message
+from agent_firewall.i18n import tr
 from agent_firewall.labels import TRUSTED_PUBLIC, Integrity, Label, Readers, join_all
 from agent_firewall.policy import Action, Decision, block_message
 from agent_firewall.session import SessionState, safe_id, session_state
@@ -249,7 +250,10 @@ def pre_tool_use(
 
     updated = upstream_args if refs else None
     if action is Action.BLOCK:
-        return _pre_output("deny", block_message(name, decision, "정책이 이 호출을 차단하도록 정해져 있습니다."))
+        return _pre_output(
+            "deny",
+            block_message(name, decision, tr("The policy is set to block this call.", "정책이 이 호출을 차단하도록 정해져 있습니다.")),
+        )
     if action is Action.ASK_USER:
         return _pre_output("ask", ask_message(name, decision), updated)
     if handles is not None and not mcp:
@@ -258,8 +262,12 @@ def pre_tool_use(
             audit.write("decision", tool=name, decision="block", rule="handles.secret_search")
             return _pre_output(
                 "deny",
-                "[agent-firewall] 비밀 파일은 Grep으로 검색하지 말고 Read로 읽으세요. "
-                "내용은 핸들로 보관되고, 필요한 값은 firewall__extract로 꺼낼 수 있습니다.",
+                tr(
+                    "[agent-firewall] Do not Grep secret files; use Read instead. "
+                    "The content is stored as a handle, and firewall__extract can pull out the value you need.",
+                    "[agent-firewall] 비밀 파일은 Grep으로 검색하지 말고 Read로 읽으세요. "
+                    "내용은 핸들로 보관되고, 필요한 값은 firewall__extract로 꺼낼 수 있습니다.",
+                ),
             )
         updated = rewrite_builtin(event, config, state, audit, handles)
     # 허용이면 permissionDecision을 주지 않아 Claude Code의 원래 허락 흐름을 건드리지 않음(D27)
@@ -430,15 +438,25 @@ def exec_main(config_path: str, session_id: str, tool: str, encoded: str, stdin:
         stdout.write(handle_message(handle.name, name, text) + "\n")
     except Exception as e:
         # 실패해도 원래 출력은 내보내지 않습니다(실패 시 닫힘).
-        stdout.write(f"[agent-firewall] 명령 출력을 보관하지 못해 숨겼습니다: {type(e).__name__}: {e}\n")
+        stdout.write(
+            tr(
+                f"[agent-firewall] Could not store the command output, so it was hidden: {type(e).__name__}: {e}\n",
+                f"[agent-firewall] 명령 출력을 보관하지 못해 숨겼습니다: {type(e).__name__}: {e}\n",
+            )
+        )
     stdout.flush()
     return 0
 
 
 def ask_message(name: str, decision: Decision) -> str:
-    lines = [f"[agent-firewall] 승인이 필요한 호출입니다: {name}"]
+    lines = [tr(f"[agent-firewall] This call needs approval: {name}", f"[agent-firewall] 승인이 필요한 호출입니다: {name}")]
     lines += [f"- {v.reason}" for v in decision.violations]
-    lines.append("대화 중에 외부 데이터나 비공개 데이터를 읽었기 때문입니다. 직접 요청한 작업이 맞을 때만 허용하세요.")
+    lines.append(
+        tr(
+            "External or private data was read earlier in this conversation. Allow it only if you asked for this.",
+            "대화 중에 외부 데이터나 비공개 데이터를 읽었기 때문입니다. 직접 요청한 작업이 맞을 때만 허용하세요.",
+        )
+    )
     return "\n".join(lines)
 
 
@@ -461,9 +479,15 @@ def main(config_path: str, stdin: Any = None, stdout: Any = None) -> int:
         output = handle_event(event, load_config(config_path))
     except Exception as e:
         # 실패 시 닫힘(D27): 도구 호출 전이면 막고, 그 밖에는 오류만 알립니다.
-        print(f"agent-firewall 훅 오류: {type(e).__name__}: {e}", file=sys.stderr)
+        print(tr(f"agent-firewall hook error: {type(e).__name__}: {e}", f"agent-firewall 훅 오류: {type(e).__name__}: {e}"), file=sys.stderr)
         if event.get("hook_event_name", "PreToolUse") == "PreToolUse":
-            output = _pre_output("deny", f"[agent-firewall] 내부 오류로 이 호출을 막았습니다: {type(e).__name__}: {e}")
+            output = _pre_output(
+                "deny",
+                tr(
+                    f"[agent-firewall] Blocked this call because of an internal error: {type(e).__name__}: {e}",
+                    f"[agent-firewall] 내부 오류로 이 호출을 막았습니다: {type(e).__name__}: {e}",
+                ),
+            )
         else:
             return 0
     if output is not None:

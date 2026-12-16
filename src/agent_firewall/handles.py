@@ -11,6 +11,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
+from agent_firewall.i18n import tr
 from agent_firewall.labels import Label
 
 FIREWALL_TOOL_NAMES = ("firewall__extract", "firewall__show", "firewall__reveal")
@@ -124,13 +125,13 @@ class HandleStore:
         name, field_name = f"$h{match.group(1)}", match.group(2)
         handle = self._handles.get(name)
         if handle is None:
-            raise UnknownHandleError(f"없거나 만료된 핸들입니다: {name}")
+            raise UnknownHandleError(tr(f"Unknown or expired handle: {name}", f"없거나 만료된 핸들입니다: {name}"))
         labels.append(handle.label)
         refs.append(match.group(0))
         if field_name is None:
             return handle.text
         if not isinstance(handle.data, dict) or field_name not in handle.data:
-            raise UnknownHandleError(f"핸들 {name}에 '{field_name}' 필드가 없습니다.")
+            raise UnknownHandleError(tr(f"Handle {name} has no field '{field_name}'.", f"핸들 {name}에 '{field_name}' 필드가 없습니다."))
         return handle.data[field_name]
 
 
@@ -150,13 +151,31 @@ def _strings(value: Any) -> list[str]:
 
 def handle_message(handle: str, tool: str, body: str, is_error: bool = False) -> str:
     """에이전트에게 내용 대신 돌려주는 핸들 안내(D19)."""
-    kind = "오류 결과" if is_error else "결과"
+    if is_error:
+        head = tr(
+            f"[agent-firewall] The error result of {tool} is untrusted or private, so it was stored as a handle instead of shown.",
+            f"[agent-firewall] {tool}의 오류 결과는 신뢰할 수 없거나 비공개인 데이터라 내용 대신 핸들로 보관했습니다.",
+        )
+    else:
+        head = tr(
+            f"[agent-firewall] The result of {tool} is untrusted or private, so it was stored as a handle instead of shown.",
+            f"[agent-firewall] {tool}의 결과는 신뢰할 수 없거나 비공개인 데이터라 내용 대신 핸들로 보관했습니다.",
+        )
     return "\n".join(
         [
-            f"[agent-firewall] {tool}의 {kind}는 신뢰할 수 없거나 비공개인 데이터라 내용 대신 핸들로 보관했습니다.",
-            f"핸들: {handle} ({len(body)}자)",
-            f'- 필요한 값만 알려면 firewall__extract(handle="{handle}", question=..., schema=...)를 쓰세요.',
-            f'- MCP 도구 인자에 "{handle}"을 넣으면 보내기 직전에 실제 내용으로 바뀝니다(셸 명령에서는 바뀌지 않습니다).',
-            f'- 사용자에게 보여 주려면 firewall__show(handle="{handle}")를 쓰세요.',
+            head,
+            tr(f"Handle: {handle} ({len(body)} chars)", f"핸들: {handle} ({len(body)}자)"),
+            tr(
+                f'- To get just the value you need, call firewall__extract(handle="{handle}", question=..., schema=...).',
+                f'- 필요한 값만 알려면 firewall__extract(handle="{handle}", question=..., schema=...)를 쓰세요.',
+            ),
+            tr(
+                f'- Put "{handle}" in an MCP tool argument and it is replaced with the real content right before sending (not in shell commands).',
+                f'- MCP 도구 인자에 "{handle}"을 넣으면 보내기 직전에 실제 내용으로 바뀝니다(셸 명령에서는 바뀌지 않습니다).',
+            ),
+            tr(
+                f'- To show it to the user only, call firewall__show(handle="{handle}").',
+                f'- 사용자에게 보여 주려면 firewall__show(handle="{handle}")를 쓰세요.',
+            ),
         ]
     )

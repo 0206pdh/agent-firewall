@@ -14,6 +14,7 @@ from typing import Any
 
 import yaml
 
+from agent_firewall.i18n import LANGUAGES, set_language, tr
 from agent_firewall.labels import Integrity, Label, Readers
 from agent_firewall.policy import Action, SinkPolicy, parse_action, parse_sinks
 
@@ -111,6 +112,7 @@ class Config:
     extract: ExtractConfig = field(default_factory=ExtractConfig)
     builtins: BuiltinsConfig = field(default_factory=BuiltinsConfig)
     state_dir: Path = field(default_factory=lambda: Path.home() / ".agent-firewall" / "sessions")
+    language: str = "en"  # 사용자와 에이전트에게 보이는 메시지 언어(D30)
 
 
 def load_config(path: str | Path) -> Config:
@@ -120,19 +122,26 @@ def load_config(path: str | Path) -> Config:
 
 
 def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Config:
-    root = _mapping(data, "설정 파일")
+    # 메시지 언어를 가장 먼저 정해서 설정 오류도 그 언어로 알립니다(D30).
+    language = data.get("language", "en") if isinstance(data, dict) else "en"
+    if language not in LANGUAGES:
+        set_language("en")
+        raise ConfigError(f"language must be one of {', '.join(LANGUAGES)}: {language!r}")
+    set_language(language)
+    root = _mapping(data, tr("config file", "설정 파일"))
     _check_keys(
         root,
-        "설정 파일",
+        tr("config file", "설정 파일"),
         required={"version", "audit"},
-        optional={"upstreams", "mode", "policy", "handles", "extract", "builtins", "state"},
+        optional={"upstreams", "mode", "policy", "handles", "extract", "builtins", "state", "language"},
     )
     if root["version"] != 1:
-        raise ConfigError(f"version은 1이어야 합니다: {root['version']!r}")
+        version = root["version"]
+        raise ConfigError(tr(f"version must be 1: {version!r}", f"version은 1이어야 합니다: {version!r}"))
 
     mode = root.get("mode", "monitor")
     if mode not in _MODES:
-        raise ConfigError(f"mode는 {sorted(_MODES)} 중 하나여야 합니다: {mode!r}")
+        raise ConfigError(tr(f"mode must be one of {sorted(_MODES)}: {mode!r}", f"mode는 {sorted(_MODES)} 중 하나여야 합니다: {mode!r}"))
 
     # 훅 모드(D26)는 상위 서버를 띄우지 않으므로 upstreams가 없어도 됩니다.
     upstreams = _parse_upstreams(root["upstreams"], base_dir) if "upstreams" in root else {}
@@ -154,6 +163,7 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
         extract=_parse_extract(root.get("extract")),
         builtins=_parse_builtins(root.get("builtins")),
         state_dir=_parse_state_dir(root.get("state"), base_dir),
+        language=language,
     )
 
 
@@ -166,7 +176,7 @@ def _parse_builtins(data: Any) -> BuiltinsConfig:
         if key in builtins:
             items = builtins[key]
             if not isinstance(items, list) or not all(isinstance(i, str) and i.strip() for i in items):
-                raise ConfigError(f"builtins.{key}는 비어 있지 않은 문자열 목록이어야 합니다.")
+                raise ConfigError(tr(f"builtins.{key} must be a list of non-empty strings.", f"builtins.{key}는 비어 있지 않은 문자열 목록이어야 합니다."))
             values[key] = tuple(i.strip().lower() if key.endswith("commands") else i.strip() for i in items)
     return BuiltinsConfig(**values)
 
@@ -177,7 +187,7 @@ def _parse_state_dir(data: Any, base_dir: Path) -> Path:
     if "dir" not in state:
         return Path.home() / ".agent-firewall" / "sessions"
     if not isinstance(state["dir"], str) or not state["dir"]:
-        raise ConfigError("state.dir는 비어 있지 않은 문자열이어야 합니다.")
+        raise ConfigError(tr("state.dir must be a non-empty string.", "state.dir는 비어 있지 않은 문자열이어야 합니다."))
     return _resolve(state["dir"], base_dir)
 
 
@@ -186,7 +196,7 @@ def _parse_handles(data: Any) -> HandlesConfig:
     _check_keys(handles, "handles", optional={"enabled", "max_items", "max_chars"})
     enabled = handles.get("enabled", False)
     if not isinstance(enabled, bool):
-        raise ConfigError("handles.enabled는 true 또는 false여야 합니다.")
+        raise ConfigError(tr("handles.enabled must be true or false.", "handles.enabled는 true 또는 false여야 합니다."))
     return HandlesConfig(
         enabled=enabled,
         max_items=_positive_int(handles, "max_items", 256, "handles"),
@@ -199,10 +209,11 @@ def _parse_extract(data: Any) -> ExtractConfig:
     _check_keys(extract, "extract", optional={"model", "max_tokens", "effort", "bounded_string_max", "max_input_chars"})
     model = extract.get("model", ExtractConfig.model)
     if not isinstance(model, str) or not model:
-        raise ConfigError("extract.model은 비어 있지 않은 문자열이어야 합니다.")
+        raise ConfigError(tr("extract.model must be a non-empty string.", "extract.model은 비어 있지 않은 문자열이어야 합니다."))
     effort = extract.get("effort")
     if effort is not None and effort not in _EFFORTS:
-        raise ConfigError(f"extract.effort는 {', '.join(_EFFORTS)} 중 하나여야 합니다: {effort!r}")
+        efforts = ', '.join(_EFFORTS)
+        raise ConfigError(tr(f"extract.effort must be one of {efforts}: {effort!r}", f"extract.effort는 {efforts} 중 하나여야 합니다: {effort!r}"))
     return ExtractConfig(
         model=model,
         max_tokens=_positive_int(extract, "max_tokens", 16000, "extract"),
@@ -215,38 +226,38 @@ def _parse_extract(data: Any) -> ExtractConfig:
 def _positive_int(data: dict[str, Any], key: str, default: int, where: str) -> int:
     value = data.get(key, default)
     if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-        raise ConfigError(f"{where}.{key}는 양의 정수여야 합니다.")
+        raise ConfigError(tr(f"{where}.{key} must be a positive integer.", f"{where}.{key}는 양의 정수여야 합니다."))
     return value
 
 
 def _parse_upstreams(data: Any, base_dir: Path) -> dict[str, UpstreamConfig]:
     servers = _mapping(data, "upstreams")
     if not servers:
-        raise ConfigError("upstreams에 상위 서버가 하나 이상 있어야 합니다.")
+        raise ConfigError(tr("upstreams needs at least one server.", "upstreams에 상위 서버가 하나 이상 있어야 합니다."))
     result: dict[str, UpstreamConfig] = {}
     for name, spec in servers.items():
         where = f"upstreams.{name}"
         if not isinstance(name, str) or not _SERVER_NAME.match(name):
-            raise ConfigError(f"{where}: 서버 이름은 영문, 숫자, '_', '-'만 쓸 수 있습니다.")
+            raise ConfigError(tr(f"{where}: server names may only use letters, digits, '_' and '-'.", f"{where}: 서버 이름은 영문, 숫자, '_', '-'만 쓸 수 있습니다."))
         if SEPARATOR in name:
-            raise ConfigError(f"{where}: 서버 이름에 '{SEPARATOR}'를 쓸 수 없습니다(D3).")
+            raise ConfigError(tr(f"{where}: server names cannot contain '{SEPARATOR}'.", f"{where}: 서버 이름에 '{SEPARATOR}'를 쓸 수 없습니다(D3)."))
         if name in RESERVED_SERVER_NAMES:
-            raise ConfigError(f"{where}: '{name}'은 방화벽이 쓰는 예약된 이름입니다.")
+            raise ConfigError(tr(f"{where}: '{name}' is reserved by the firewall.", f"{where}: '{name}'은 방화벽이 쓰는 예약된 이름입니다."))
         spec = _mapping(spec, where)
         _check_keys(spec, where, required={"command"}, optional={"args", "env", "cwd"})
 
         command = spec["command"]
         if not isinstance(command, str) or not command:
-            raise ConfigError(f"{where}.command는 비어 있지 않은 문자열이어야 합니다.")
+            raise ConfigError(tr(f"{where}.command must be a non-empty string.", f"{where}.command는 비어 있지 않은 문자열이어야 합니다."))
         args = spec.get("args") or []
         if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
-            raise ConfigError(f"{where}.args는 문자열 목록이어야 합니다.")
+            raise ConfigError(tr(f"{where}.args must be a list of strings.", f"{where}.args는 문자열 목록이어야 합니다."))
         env = spec.get("env") or {}
         if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
-            raise ConfigError(f"{where}.env는 문자열 키와 문자열 값의 매핑이어야 합니다.")
+            raise ConfigError(tr(f"{where}.env must map strings to strings.", f"{where}.env는 문자열 키와 문자열 값의 매핑이어야 합니다."))
         cwd = spec.get("cwd")
         if cwd is not None and not isinstance(cwd, str):
-            raise ConfigError(f"{where}.cwd는 문자열이어야 합니다.")
+            raise ConfigError(tr(f"{where}.cwd must be a string.", f"{where}.cwd는 문자열이어야 합니다."))
 
         result[name] = UpstreamConfig(
             name=name,
@@ -262,13 +273,13 @@ def _parse_audit(data: Any, base_dir: Path) -> AuditConfig:
     audit = _mapping(data, "audit")
     _check_keys(audit, "audit", required={"path"}, optional={"full_content", "preview_chars"})
     if not isinstance(audit["path"], str) or not audit["path"]:
-        raise ConfigError("audit.path는 비어 있지 않은 문자열이어야 합니다.")
+        raise ConfigError(tr("audit.path must be a non-empty string.", "audit.path는 비어 있지 않은 문자열이어야 합니다."))
     full_content = audit.get("full_content", False)
     if not isinstance(full_content, bool):
-        raise ConfigError("audit.full_content는 true 또는 false여야 합니다.")
+        raise ConfigError(tr("audit.full_content must be true or false.", "audit.full_content는 true 또는 false여야 합니다."))
     preview_chars = audit.get("preview_chars", 200)
     if not isinstance(preview_chars, int) or isinstance(preview_chars, bool) or preview_chars < 0:
-        raise ConfigError("audit.preview_chars는 0 이상의 정수여야 합니다.")
+        raise ConfigError(tr("audit.preview_chars must be a non-negative integer.", "audit.preview_chars는 0 이상의 정수여야 합니다."))
     return AuditConfig(path=_resolve(audit["path"], base_dir), full_content=full_content, preview_chars=preview_chars)
 
 
@@ -279,7 +290,7 @@ def _parse_policy(data: Any, servers: set[str] | None) -> PolicyConfig:
     principals: dict[str, list[str]] = {}
     for name, identities in _mapping(policy.get("principals", {}), "policy.principals").items():
         if not isinstance(identities, list) or not all(isinstance(i, str) and i for i in identities):
-            raise ConfigError(f"policy.principals.{name}는 신원 문자열 목록이어야 합니다.")
+            raise ConfigError(tr(f"policy.principals.{name} must be a list of identity strings.", f"policy.principals.{name}는 신원 문자열 목록이어야 합니다."))
         principals[name] = list(identities)
 
     defaults = _mapping(policy.get("defaults", {}), "policy.defaults")
@@ -321,9 +332,9 @@ def _check_tool_name(tool: Any, where: str, servers: set[str] | None) -> None:
     """servers가 None이면(훅 모드) 서버 이름은 검사하지 않습니다(D27)."""
     server, sep, _ = str(tool).partition(SEPARATOR)
     if not sep:
-        raise ConfigError(f"{where}: 도구 이름은 '<서버>{SEPARATOR}<도구>' 형식이어야 합니다.")
+        raise ConfigError(tr(f"{where}: tool names must look like '<server>{SEPARATOR}<tool>'.", f"{where}: 도구 이름은 '<서버>{SEPARATOR}<도구>' 형식이어야 합니다."))
     if servers is not None and server != BUILTIN_SERVER and server not in servers:
-        raise ConfigError(f"{where}: upstreams에 없는 서버 '{server}'입니다.")
+        raise ConfigError(tr(f"{where}: server '{server}' is not in upstreams.", f"{where}: upstreams에 없는 서버 '{server}'입니다."))
 
 
 def _label(data: Any, where: str) -> Label:
@@ -338,9 +349,9 @@ def _load_yaml(path: Path) -> Any:
         with path.open(encoding="utf-8") as f:
             return yaml.safe_load(f)
     except OSError as e:
-        raise ConfigError(f"파일을 읽을 수 없습니다: {path} ({e.strerror})") from None
+        raise ConfigError(tr(f"Cannot read file: {path} ({e.strerror})", f"파일을 읽을 수 없습니다: {path} ({e.strerror})")) from None
     except yaml.YAMLError as e:
-        raise ConfigError(f"YAML 형식 오류: {path}\n{e}") from None
+        raise ConfigError(tr(f"Invalid YAML: {path}\n{e}", f"YAML 형식 오류: {path}\n{e}")) from None
 
 
 def _resolve(value: str, base_dir: Path) -> Path:
@@ -352,14 +363,16 @@ def _mapping(data: Any, where: str) -> dict[Any, Any]:
     if data is None:
         return {}
     if not isinstance(data, dict):
-        raise ConfigError(f"{where}는 매핑이어야 합니다.")
+        raise ConfigError(tr(f"{where} must be a mapping.", f"{where}는 매핑이어야 합니다."))
     return data
 
 
 def _check_keys(data: dict[Any, Any], where: str, *, required: set[str] = frozenset(), optional: set[str] = frozenset()) -> None:
     missing = required - set(data)
     if missing:
-        raise ConfigError(f"{where}에 필수 항목이 없습니다: {', '.join(sorted(missing))}")
+        keys = ', '.join(sorted(missing))
+        raise ConfigError(tr(f"{where} is missing required keys: {keys}", f"{where}에 필수 항목이 없습니다: {keys}"))
     unknown = set(data) - required - optional
     if unknown:
-        raise ConfigError(f"{where}에 알 수 없는 항목이 있습니다: {', '.join(sorted(map(str, unknown)))}")
+        keys = ', '.join(sorted(map(str, unknown)))
+        raise ConfigError(tr(f"{where} has unknown keys: {keys}", f"{where}에 알 수 없는 항목이 있습니다: {keys}"))
