@@ -8,6 +8,7 @@ from agent_firewall.labels import Integrity, Label, Readers
 
 BASE = {
     "version": 1,
+    "language": "ko",
     "upstreams": {"mail": {"command": "python", "args": ["fake_mail.py"]}},
     "audit": {"path": "audit.jsonl"},
 }
@@ -65,7 +66,7 @@ def test_policy_from_separate_file(tmp_path):
 @pytest.mark.parametrize(
     ("data", "message"),
     [
-        ([], "매핑"),
+        ([], "mapping"),  # 언어를 읽을 수 없는 설정은 영어로 알림
         (with_(version=2), "version"),
         (with_(audit=None), "필수 항목"),
         (with_(extra=1), "알 수 없는 항목"),

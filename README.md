@@ -54,20 +54,20 @@ agent-firewall **assumes the model will be fooled** and makes sure that being fo
 
 ## What it looks like
 
-The agent reads `.env`. It never sees the secret, only a handle (firewall messages are currently in Korean; translated here):
+The agent reads `.env`. It never sees the secret, only a handle:
 
 ```text
-[agent-firewall] builtin__Read result is untrusted or private, stored as a handle.
-handle: $h1 (37 chars)
-- to get one value, call firewall__extract(handle="$h1", question=..., schema=...)
-- to show it to the user only, call firewall__show(handle="$h1")
+[agent-firewall] The result of builtin__Read is untrusted or private, so it was stored as a handle instead of shown.
+Handle: $h1 (37 chars)
+- To get just the value you need, call firewall__extract(handle="$h1", question=..., schema=...).
+- To show it to the user only, call firewall__show(handle="$h1").
 ```
 
 An agent that *did* see private data and then tries to send something out gets stopped before the call runs:
 
 ```text
-[agent-firewall] approval required: builtin__Bash
-- argument 'command' may contain non-public data (readers: user)
+[agent-firewall] This call needs approval: builtin__Bash
+- Argument 'command' may contain non-public data (readers: user).
 ```
 
 Each step also lands in an append-only audit log (`audit.jsonl`) with the labels and the rule that fired.
@@ -177,7 +177,7 @@ Full threat model and design decisions (in Korean): [docs/](docs/).
 
 ## Status and roadmap
 
-Alpha. Built and tested on Windows 11 with Claude Code 2.1.346. Firewall messages shown to the agent and the user are currently in **Korean**; English messages are planned.
+Alpha. Built and tested on Windows 11 with Claude Code 2.1.346. Messages shown to the agent and the user are in English by default; set `language: ko` in the config for Korean.
 
 | Stage | | |
 |---|---|---|

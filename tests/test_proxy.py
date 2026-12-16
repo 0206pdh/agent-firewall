@@ -100,4 +100,4 @@ def test_cli_rejects_bad_config(tmp_path, capsys):
     bad = tmp_path / "bad.yaml"
     bad.write_text("version: 1\nupstreams: {}\naudit: {path: a.jsonl}\n", encoding="utf-8")
     assert main(["--config", str(bad)]) == 2
-    assert "설정 오류" in capsys.readouterr().err
+    assert "config error" in capsys.readouterr().err  # language가 없으면 영어

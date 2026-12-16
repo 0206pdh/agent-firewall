@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from agent_firewall.i18n import tr
 from typing import Any
 
 
@@ -64,7 +65,7 @@ class Readers:
             return cls.public()
         if isinstance(value, list) and all(isinstance(v, str) and v for v in value):
             return cls(frozenset(value))
-        raise ValueError(f'readers는 "public" 또는 문자열 목록이어야 합니다: {value!r}')
+        raise ValueError(tr(f'readers must be "public" or a list of strings: {value!r}', f'readers는 "public" 또는 문자열 목록이어야 합니다: {value!r}'))
 
 
 @dataclass(frozen=True)
@@ -81,11 +82,14 @@ class Label:
     @classmethod
     def from_json(cls, value: Any) -> Label:
         if not isinstance(value, dict) or set(value) != {"integrity", "readers"}:
-            raise ValueError(f"라벨은 integrity와 readers 두 키만 가져야 합니다: {value!r}")
+            raise ValueError(
+                tr(f"A label must have exactly the keys integrity and readers: {value!r}", f"라벨은 integrity와 readers 두 키만 가져야 합니다: {value!r}")
+            )
         try:
             integrity = Integrity(value["integrity"])
         except ValueError:
-            raise ValueError(f"integrity는 trusted 또는 untrusted여야 합니다: {value['integrity']!r}") from None
+            got = value["integrity"]
+            raise ValueError(tr(f"integrity must be trusted or untrusted: {got!r}", f"integrity는 trusted 또는 untrusted여야 합니다: {got!r}")) from None
         return cls(integrity, Readers.from_json(value["readers"]))
 
 

@@ -31,6 +31,7 @@ def proxy_config_path(tmp_path: Path) -> Path:
     """가짜 메일 서버를 stdio로 띄우는 설정 파일."""
     data = {
         "version": 1,
+        "language": "ko",
         "upstreams": {"mail": {"command": sys.executable, "args": [str(FAKE_MAIL)]}},
         "audit": {"path": "audit.jsonl"},
         "mode": "monitor",
@@ -54,6 +55,7 @@ def write_mail_config(tmp_path: Path, mode: str, handles: bool = False) -> Path:
     """예시 정책(examples/policies/mail.yaml)으로 가짜 메일, 캘린더 서버를 중계하는 설정 파일."""
     data = {
         "version": 1,
+        "language": "ko",
         "upstreams": {
             "mail": {"command": sys.executable, "args": [str(FAKE_MAIL)]},
             "calendar": {"command": sys.executable, "args": [str(FAKE_CALENDAR)]},
@@ -93,7 +95,7 @@ def hook_config(tmp_path):
     base["principals"] = mail["principals"]
 
     def make(mode="enforce", **extra):
-        data = {"version": 1, "audit": {"path": "audit.jsonl"}, "mode": mode, "policy": base, "state": {"dir": "state"}, **extra}
+        data = {"version": 1, "language": "ko", "audit": {"path": "audit.jsonl"}, "mode": mode, "policy": base, "state": {"dir": "state"}, **extra}
         path = tmp_path / f"hooks-{mode}.yaml"
         path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
         return path
