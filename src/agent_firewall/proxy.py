@@ -476,7 +476,13 @@ class FirewallProxy:
         self.handles.remember_values(data, handle.label, enum_values(schema))
         show_to_user = arguments.get("show_to_user") is True
         lowered = not bounded and not show_to_user
-        context_label = self.context.observe(handle.label) if lowered else self.context.label
+        if lowered:
+            context_label = self.context.observe(handle.label)
+        elif not show_to_user:
+            # 제한된 스키마라도 에이전트가 값을 봤으므로 기밀성(readers)은 좁힙니다. 무결성은 그대로 둡니다(D35).
+            context_label = self.context.observe(Label(Integrity.TRUSTED, handle.label.readers))
+        else:
+            context_label = self.context.label
         self.audit.write(
             "tool_result",
             tool=name,
