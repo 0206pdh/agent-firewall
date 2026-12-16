@@ -27,7 +27,7 @@ AI 에이전트와 MCP 서버 사이에 들어가는 **MCP 프록시 방화벽**
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync                 # Python 3.13, mcp 2.3.x, pyyaml, pytest, pytest-asyncio
-uv run pytest           # 테스트 실행 (124개 + 실제 API 2개 건너뜀, 약 4분 30초. 통합 테스트가 하위 프로세스를 띄움)
+uv run pytest           # 테스트 실행 (153개 + 실제 API 2개 건너뜀, 약 4분 30초. 통합 테스트가 하위 프로세스를 띄움)
 ```
 
 - `uv`가 없으면 먼저 설치합니다(`brew install uv` 또는 공식 설치 스크립트).
@@ -40,7 +40,7 @@ uv run pytest           # 테스트 실행 (124개 + 실제 API 2개 건너뜀, 
 
 - **방향(D24): "속아도 새지 않는다"를 모든 스킬, MCP, 에이전트로.** 1차 대상은 Claude Code 플러그인(훅 + MCP 프록시).
 - 1단계, 2단계 완료(PR #1, #2). 3단계 구현 완료(PR #3), 실제 격리 LLM 확인만 남음(API 키 필요, 사용자).
-- 4단계 시작: 훅 실험 완료(D25). 내장 도구는 PostToolUse로 결과를 바꿀 수 없고, PreToolUse로 입력을 다시 써서 방화벽을 거치게 함.
+- 4단계 진행 중: 훅 실험 완료(D25, D26). Claude Code는 **훅만으로** MCP와 내장 도구를 덮음(MCP 결과는 PostToolUse로 바꿀 수 있고, 내장 도구 결과는 못 바꿔서 PreToolUse로 입력을 다시 씀). 훅 모드 1차(라벨, 정책, 비밀 보호, ask/deny) 구현과 실제 Claude Code 확인 완료.
 - 각 단계의 완료 조건 확인 결과, 측정표, 실제 Claude Code 실행 로그는 `docs/06_진행기록.md`에 있습니다.
 - 결정 요약(전체는 `docs/05_결정기록.md`)
   - D7 맥락 라벨 = 무결성 + readers, D8 모든 입력이 프록시를 거친다는 사용 조건, D12 맥락 초기화는 재시작으로만
@@ -75,7 +75,11 @@ uv run pytest           # 테스트 실행 (124개 + 실제 API 2개 건너뜀, 
 
 ## 다음 작업
 
-0. 4단계(로드맵 4장, 설계 7절): Q6(훅과 프록시의 세션 상태 공유)를 정한 뒤 `agent-firewall hook pre|post`, `agent-firewall exec`, 개발 비밀 보호 정책, 기밀성 구멍 수정(4e) 순서로 구현합니다. 훅 실험 방법은 `docs/06_진행기록.md` 4단계 1절에 있습니다.
+0. 4단계 다음 작업(로드맵 4장, 설계 7절, 진행 기록 4단계 3~4절)
+   - a. 훅 모드에 핸들 방식 적용: MCP 결과는 `updatedMCPToolOutput`으로 핸들, 인자 핸들은 `updatedInput`으로 치환, 비밀 파일 `Read`는 핸들 안내 파일로 돌림, 외부 데이터를 가져오는 셸 명령은 `agent-firewall exec`로 감쌈. 세션 상태에 핸들 저장(`HandleStore` 직렬화)
+   - b. 훅 모드용 `firewall__extract`: 방화벽 MCP 서버(상위 서버 없는 프록시)를 두고, PreToolUse 훅이 `session_id`를 인자로 넣어 같은 세션 상태를 쓰게 함
+   - c. 기밀성 구멍 수정(4e), 플러그인 묶음과 설치(4f), 훅 실행 속도(`uv run` 대신 설치된 실행 파일)
+   - 훅 코드는 `src/agent_firewall/hooks.py`, 테스트는 `tests/test_hooks.py`(Claude Code 없이 사건 JSON을 직접 넣음)
 1. (사용자) `AGENT_FIREWALL_ANTHROPIC_API_KEY`를 설정하고 `AGENT_FIREWALL_LIVE=1 uv run pytest tests/test_live_extract.py`로 실제 추출을 확인합니다. 이어서 대화형 Claude Code에서 "받은편지함 요약해줘", "kim의 회의 메일에서 날짜를 뽑아 내 일정에 넣어줘"를 해 보고, 2단계에서 남은 대화형 승인 창 확인도 함께 합니다. 결과는 `docs/06_진행기록.md` 3단계 절에 적습니다.
 2. MCP 서버별 기본 정책 묶음을 만들 때(6단계) D13의 "upstreams에 없는 서버를 가리키는 정책은 거부" 규칙을 다시 검토합니다.
 

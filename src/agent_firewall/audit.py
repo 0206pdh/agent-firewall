@@ -19,12 +19,14 @@ EVENTS = frozenset({"session_start", "tools_listed", "tool_call", "tool_result",
 
 
 class AuditLog:
-    def __init__(self, path: Path, *, full_content: bool = False, preview_chars: int = 200, session: str | None = None):
+    def __init__(
+        self, path: Path, *, full_content: bool = False, preview_chars: int = 200, session: str | None = None, seq: int = 0
+    ):
         self.path = path
         self.full_content = full_content
         self.preview_chars = preview_chars
         self.session = session or uuid.uuid4().hex[:8]
-        self._seq = 0
+        self._seq = seq  # 훅 모드는 호출마다 새 프로세스라 세션 상태에서 이어받음(D26)
         self._file: IO[str] | None = None
 
     def open(self) -> None:
@@ -35,6 +37,10 @@ class AuditLog:
         if self._file is not None:
             self._file.close()
             self._file = None
+
+    @property
+    def seq(self) -> int:
+        return self._seq
 
     def __enter__(self) -> AuditLog:
         self.open()
