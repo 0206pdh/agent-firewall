@@ -170,8 +170,28 @@ def test_grep_on_secret_is_redirected_to_read(handle_session):
 
 def test_folder_search_hitting_secret_is_labeled(handle_session):
     s = handle_session
-    assert s.pre("Grep", {"pattern": "API_KEY", "path": "."}) is None
-    s.post("Grep", {"pattern": "API_KEY", "path": "."}, {"content": "config/.env:2:API_KEY=sk-secret-123\nsrc/app.py:4:API_KEY"})
+    # 에이전트가 직접 glob을 주면 비밀 파일을 뺄 수 없으므로, 결과에 섞인 비밀 파일 이름으로 라벨합니다.
+    assert s.pre("Grep", {"pattern": "API_KEY", "path": ".", "glob": "*"}) is None
+    s.post("Grep", {"pattern": "API_KEY", "path": ".", "glob": "*"}, {"content":"config/.env:2:API_KEY=sk-secret-123\nsrc/app.py:4:API_KEY"})
     assert s.events("tool_result")[-1]["context_label"] == {"integrity": "trusted", "readers": ["user"]}
     s.post("Grep", {"pattern": "def", "path": "src"}, {"content": "src/app.py:1:def main()"})
     assert s.events("tool_result")[-1]["label"] == TRUSTED_PUBLIC
+
+
+def test_glob_listing_secret_names_does_not_taint(handle_session):
+    """Glob은 파일 이름만 돌려주므로 .env가 목록에 있어도 비밀을 본 것이 아님(플러그인 실행에서 발견한 오탐)."""
+    s = handle_session
+    s.post("Glob", {"pattern": "*"}, {"filenames": ["/work/.env", "/work/app.py"]})
+    assert s.events("tool_result")[-1]["context_label"] == TRUSTED_PUBLIC
+
+
+def test_folder_grep_excludes_secret_files(handle_session):
+    s = handle_session
+    decision = s.pre("Grep", {"pattern": "PORT", "path": "."})
+    glob = updated(decision)["glob"]
+    assert glob.startswith("!{") and ".env" in glob
+    post = s.post("Grep", {"pattern": "PORT", "path": ".", "glob": glob}, {"content": "src/app.py:3:PORT = 1"})
+    assert "Read" in post["hookSpecificOutput"]["additionalContext"]
+    assert s.events("tool_result")[-1]["context_label"] == TRUSTED_PUBLIC
+    # 에이전트가 직접 glob을 준 경우는 그대로 두고, 결과에 비밀 파일이 섞이면 라벨로 잡음
+    assert s.pre("Grep", {"pattern": "PORT", "path": ".", "glob": "*.py"}) is None

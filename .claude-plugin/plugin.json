@@ -1,0 +1,13 @@
+{
+  "name": "agent-firewall",
+  "version": "0.1.0",
+  "description": "Your agent can be fooled. Your secrets don't have to leak. A deterministic data-flow firewall for Claude Code: labels every tool result, hides secrets and untrusted content behind handles, and checks every outbound call (curl, git push, WebFetch, MCP) before it runs.",
+  "author": {
+    "name": "0206pdh",
+    "url": "https://github.com/0206pdh"
+  },
+  "homepage": "https://github.com/0206pdh/agent-firewall",
+  "repository": "https://github.com/0206pdh/agent-firewall",
+  "license": "MIT",
+  "keywords": ["security", "prompt-injection", "firewall", "mcp", "secrets", "information-flow-control"]
+}

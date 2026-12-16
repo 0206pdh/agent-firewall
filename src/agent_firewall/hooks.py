@@ -30,7 +30,7 @@ MCP_PREFIX = "mcp__"
 SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 WEB_TOOLS = frozenset({"WebFetch", "WebSearch"})
 PATH_ARGS = ("file_path", "path", "notebook_path")
-SEARCH_TOOLS = frozenset({"Grep", "Glob"})  # 결과에 여러 파일 내용이나 이름이 섞임
+SEARCH_TOOLS = frozenset({"Grep"})  # 결과에 여러 파일의 내용이 섞임. Glob은 파일 이름만 돌려주므로 제외
 SECRET_LABEL = Label(Integrity.TRUSTED, Readers.of("user"))
 WEB_LABEL = Label(Integrity.UNTRUSTED, Readers.public())
 
@@ -269,6 +269,9 @@ def pre_tool_use(
                     "내용은 핸들로 보관되고, 필요한 값은 firewall__extract로 꺼낼 수 있습니다.",
                 ),
             )
+        if tool == "Grep" and not tool_input.get("glob"):
+            # 폴더 검색은 결과를 핸들로 바꿀 수 없으므로, 비밀 파일을 검색 대상에서 빼고 실행합니다(D31).
+            return _pre_output(None, None, {**tool_input, "glob": secret_exclude_glob(config)})
         updated = rewrite_builtin(event, config, state, audit, handles)
     # 허용이면 permissionDecision을 주지 않아 Claude Code의 원래 허락 흐름을 건드리지 않음(D27)
     return _pre_output(None, None, updated) if updated is not None else None
@@ -317,6 +320,10 @@ def rewrite_builtin(
     return None
 
 
+def secret_exclude_glob(config: Config) -> str:
+    return "!{" + ",".join(config.builtins.secret_names) + "}"
+
+
 def _targets_secret(tool_input: dict[str, Any], cwd: str, config: Config) -> bool:
     return any(
         isinstance(tool_input.get(key), str) and is_secret_path(tool_input[key], cwd, config.builtins)
@@ -349,6 +356,9 @@ def post_tool_use(
             return None  # agent-firewall exec가 직접 핸들로 보관함
         if tool == "Read" and _is_stub(str(tool_input.get("file_path", "")), config):
             return None  # PreToolUse에서 이미 핸들로 보관함
+        excluded = tool == "Grep" and tool_input.get("glob") == secret_exclude_glob(config)
+    else:
+        excluded = False
 
     response = event.get("tool_response")
     body = response if isinstance(response, str) else json.dumps(response, ensure_ascii=False, default=str)
@@ -386,6 +396,14 @@ def post_tool_use(
         result=audit.content(body),
         context_label=state.context.to_json(),
     )
+    if excluded:
+        note = tr(
+            "[agent-firewall] Secret files (.env, keys, credentials) were left out of this search. "
+            "To look inside one, Read it: the content is stored as a handle, and firewall__extract can pull out a value.",
+            "[agent-firewall] 비밀 파일(.env, 키, 자격 증명)은 이 검색에서 뺐습니다. "
+            "안을 보려면 Read로 읽으세요. 내용은 핸들로 보관되고, firewall__extract로 값을 꺼낼 수 있습니다.",
+        )
+        return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": note}}
     return None
 
 

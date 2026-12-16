@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -113,6 +114,27 @@ class Config:
     builtins: BuiltinsConfig = field(default_factory=BuiltinsConfig)
     state_dir: Path = field(default_factory=lambda: Path.home() / ".agent-firewall" / "sessions")
     language: str = "en"  # 사용자와 에이전트에게 보이는 메시지 언어(D30)
+
+
+CONFIG_ENV = "AGENT_FIREWALL_CONFIG"
+USER_CONFIG = Path.home() / ".agent-firewall" / "config.yaml"
+
+
+def bundled_config_path() -> Path:
+    """패키지에 들어 있는 기본 설정(Claude Code 훅 모드, D31)."""
+    return Path(__file__).resolve().parent / "defaults" / "config.yaml"
+
+
+def resolve_config_path(given: str | Path | None = None) -> Path:
+    """설정 파일 찾는 순서: 명시한 경로, 환경변수 AGENT_FIREWALL_CONFIG, ~/.agent-firewall/config.yaml, 기본 설정(D31)."""
+    if given:
+        return Path(given)
+    env = os.environ.get(CONFIG_ENV)
+    if env:
+        return Path(env)
+    if USER_CONFIG.is_file():
+        return USER_CONFIG
+    return bundled_config_path()
 
 
 def load_config(path: str | Path) -> Config:

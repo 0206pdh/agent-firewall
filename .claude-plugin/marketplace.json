@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "agent-firewall",
+  "description": "agent-firewall: a deterministic data-flow firewall for Claude Code",
+  "owner": {
+    "name": "0206pdh",
+    "url": "https://github.com/0206pdh"
+  },
+  "plugins": [
+    {
+      "name": "agent-firewall",
+      "description": "Your agent can be fooled. Your secrets don't have to leak. Labels tool results, hides secrets and untrusted content behind handles, and checks every outbound call before it runs.",
+      "category": "security",
+      "source": "./"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+# agent-firewall default config for Claude Code (hook mode). Used when no other config is found.
+# Customize: run `agent-firewall init` to copy this file to ~/.agent-firewall/config.yaml.
+version: 1
+language: en                              # en or ko
+
+audit:
+  path: ~/.agent-firewall/audit.jsonl
+  full_content: false
+  preview_chars: 200
+
+mode: enforce                             # monitor: log only, enforce: block and ask
+
+policy: policy.yaml                       # relative to this file
+
+state:
+  dir: ~/.agent-firewall/sessions
+
+handles:
+  enabled: true
+
+extract:
+  model: claude-opus-5-5                  # key: AGENT_FIREWALL_ANTHROPIC_API_KEY

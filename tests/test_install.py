@@ -1,0 +1,56 @@
+"""설치(D31): 기본 설정 찾기, 패키지 기본 설정, 플러그인 매니페스트, init."""
+
+import json
+
+import yaml
+
+from agent_firewall import cli, config
+from agent_firewall.config import bundled_config_path, load_config, resolve_config_path
+from conftest import ROOT
+
+
+def test_config_resolution_order(tmp_path, monkeypatch):
+    user = tmp_path / "home" / "config.yaml"
+    monkeypatch.setattr(config, "USER_CONFIG", user)
+    monkeypatch.delenv(config.CONFIG_ENV, raising=False)
+    assert resolve_config_path() == bundled_config_path()
+    user.parent.mkdir(parents=True)
+    user.write_text("x", encoding="utf-8")
+    assert resolve_config_path() == user
+    monkeypatch.setenv(config.CONFIG_ENV, str(tmp_path / "env.yaml"))
+    assert resolve_config_path() == tmp_path / "env.yaml"
+    assert resolve_config_path("given.yaml").name == "given.yaml"
+
+
+def test_bundled_default_matches_example_policy():
+    cfg = load_config(bundled_config_path())
+    assert cfg.handles.enabled and cfg.mode == "enforce" and cfg.language == "en"
+    assert cfg.upstreams == {}
+    example = yaml.safe_load((ROOT / "examples" / "policies" / "claude-code.yaml").read_text(encoding="utf-8"))
+    bundled = yaml.safe_load((bundled_config_path().parent / "policy.yaml").read_text(encoding="utf-8"))
+    assert bundled["sinks"] == example["sinks"] and bundled["defaults"] == example["defaults"]
+
+
+def test_plugin_manifests():
+    plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    mcp = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))
+    assert plugin["name"] == market["plugins"][0]["name"] == "agent-firewall"
+    assert plugin["license"] == "MIT"
+    for event in ("PreToolUse", "PostToolUse"):
+        command = hooks["hooks"][event][0]["hooks"][0]["command"]
+        assert "${CLAUDE_PLUGIN_ROOT}" in command and command.endswith("agent-firewall hook")
+    assert mcp["mcpServers"]["agent-firewall-tools"]["args"][-2:] == ["agent-firewall", "tools"]
+
+
+def test_init_copies_defaults(tmp_path, monkeypatch, capsys):
+    target = tmp_path / ".agent-firewall" / "config.yaml"
+    monkeypatch.setattr(cli, "USER_CONFIG", target)
+    assert cli.main(["init"]) == 0
+    assert target.is_file() and (target.parent / "policy.yaml").is_file()
+    assert load_config(target).handles.enabled  # 복사한 설정이 그대로 읽힘(policy는 같은 폴더 기준)
+    target.write_text("version: 1\n", encoding="utf-8")
+    cli.main(["init"])
+    assert target.read_text(encoding="utf-8") == "version: 1\n"  # 덮어쓰지 않음
+    assert "kept" in capsys.readouterr().out

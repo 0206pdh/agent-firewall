@@ -99,25 +99,35 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.13.
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 166 tests
+uv run pytest            # 177 tests
 ```
 
-### Option A: Claude Code hooks (covers skills, built-in tools and MCP)
+### Option A: Claude Code plugin, one line (covers skills, built-in tools and MCP)
 
-This is the main mode. Your existing MCP setup stays as it is.
+This is the main mode. Your existing MCP setup stays as it is. You need [uv](https://docs.astral.sh/uv/) on your PATH. Inside Claude Code (2.1.275 or later), run:
 
-1. Copy the `hooks` block from [`examples/claude-code-settings.json`](examples/claude-code-settings.json) into `~/.claude/settings.json` (or a project's `.claude/settings.json`), and replace `/ABS/PATH/TO/agent-firewall` with your clone path.
-2. Register the firewall tool server, which provides `firewall__extract`, `firewall__show` and `firewall__reveal`:
-   ```bash
-   claude mcp add agent-firewall-tools -- uv run --quiet --directory /ABS/PATH/TO/agent-firewall agent-firewall tools --config /ABS/PATH/TO/agent-firewall/examples/claude-code.yaml
-   ```
-3. Restart Claude Code. The audit log goes to `audit-hooks.jsonl`, and session state goes to `~/.agent-firewall/sessions`.
+```text
+/plugin install agent-firewall --marketplace 0206pdh/agent-firewall
+```
 
-The default policy is [`examples/policies/claude-code.yaml`](examples/policies/claude-code.yaml):
+That registers the hooks and the firewall tool server (`firewall__extract`, `firewall__show`, `firewall__reveal`). The first tool call can take a little longer while uv installs dependencies. The audit log goes to `~/.agent-firewall/audit.jsonl`, and session state goes to `~/.agent-firewall/sessions`.
+
+To change the policy, run `uv run agent-firewall init` in a clone. It copies the default config and policy to `~/.agent-firewall/`, and the hook picks up edits on the next tool call.
+
+<details>
+<summary>Manual setup without the plugin system</summary>
+
+1. Copy the `hooks` block from [`examples/claude-code-settings.json`](examples/claude-code-settings.json) into `~/.claude/settings.json`, and replace `/ABS/PATH/TO/agent-firewall` with your clone path.
+2. Register the tool server: `claude mcp add agent-firewall-tools -- uv run --quiet --directory /ABS/PATH/TO/agent-firewall agent-firewall tools`
+
+</details>
+
+The default policy ([`src/agent_firewall/defaults/policy.yaml`](src/agent_firewall/defaults/policy.yaml)):
 
 - Secret files (`.env`, `*.pem`, `~/.ssh`, `~/.aws`, ...) and untrusted data (web, `curl`/`gh` output, MCP results) come back as handles.
 - Egress (`curl`, `wget`, `scp`, `git push`, `gh`, `WebFetch`, `Invoke-WebRequest`, ...) requires approval once the agent has actually seen private data.
 - Local work (`ls`, `pytest`, `Edit`, ...) is not checked.
+- Folder-wide `Grep` skips secret files and tells the agent to `Read` them instead (so they become handles).
 
 ### Option B: MCP proxy (any MCP client)
 

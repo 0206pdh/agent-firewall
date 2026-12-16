@@ -29,7 +29,7 @@ AI 에이전트와 MCP 서버 사이에 들어가는 **MCP 프록시 방화벽**
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync                 # Python 3.13, mcp 2.3.x, pyyaml, pytest, pytest-asyncio
-uv run pytest           # 테스트 실행 (166개 + 실제 API 2개 건너뜀, 약 4분. 통합 테스트가 하위 프로세스를 띄움)
+uv run pytest           # 테스트 실행 (177개 + 실제 API 2개 건너뜀, 약 5분. 통합 테스트가 하위 프로세스를 띄움)
 ```
 
 - `uv`가 없으면 먼저 설치합니다(`brew install uv` 또는 공식 설치 스크립트).
@@ -79,7 +79,7 @@ uv run pytest           # 테스트 실행 (166개 + 실제 API 2개 건너뜀, 
 
 0. 4단계 다음 작업(로드맵 4장, 설계 7절, 진행 기록 4단계 3~4절)
    - a. 기밀성 구멍 수정(4e): 제한된 추출 결과를 에이전트가 보면 맥락 readers를 좁힘(프록시와 도구 서버 공통)
-   - b. 플러그인 묶음과 설치(4f): 훅과 도구 서버 등록을 한 번에. 훅 실행 속도(`uv run` 대신 설치된 실행 파일)
+   - b. (완료, D31) 플러그인 한 줄 설치. 남은 것: 플러그인 아이콘, 저장소 공개 후 GitHub 마켓플레이스 설치 확인, 훅 실행 속도 측정과 개선
    - c. 서브에이전트(`Task`) 안의 도구 호출이 같은 훅과 세션을 거치는지 확인, 세션이 끝난 뒤 상태 파일 정리, 스킬과 훅 파일 해시 고정(4g)
    - d. 사용성: 외부 명령 출력이 전부 핸들이 되는 비용(진행 기록 4단계 5절) 줄이기 검토
    - 훅 코드는 `src/agent_firewall/hooks.py`(사건 처리), `session.py`(세션 파일). 테스트는 `tests/test_hooks.py`, `tests/test_hook_handles.py`(Claude Code 없이 사건 JSON을 직접 넣음). 실제 Claude Code 확인 방법은 진행 기록 4단계 4~5절
