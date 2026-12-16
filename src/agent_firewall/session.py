@@ -1,0 +1,82 @@
+"""세션 상태 파일: 훅 모드에서 호출마다 뜨는 프로세스들이 맥락 라벨과 핸들을 함께 씁니다(05_결정기록 D26).
+
+Claude Code의 session_id별 JSON 파일 하나에 저장하고, 병렬 도구 호출에 대비해 잠금 파일을 씁니다.
+핸들에는 비밀 파일 내용이 들어갈 수 있으므로 상태 폴더는 사용자 홈 아래에 둡니다. MCP를 import하지 않습니다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from agent_firewall.handles import HandleStore
+from agent_firewall.labels import TRUSTED_PUBLIC, Label
+
+_LOCK_TIMEOUT = 30.0
+_LOCK_STALE = 120.0
+
+
+@dataclass
+class SessionState:
+    context: Label = TRUSTED_PUBLIC
+    seq: int = 0
+    started: bool = False
+    handles: dict[str, Any] = field(default_factory=dict)  # HandleStore.to_json()
+
+    def handle_store(self, max_items: int, max_chars: int) -> HandleStore:
+        return HandleStore.from_json(self.handles, max_items=max_items, max_chars=max_chars)
+
+    def to_json(self) -> dict[str, Any]:
+        return {"context": self.context.to_json(), "seq": self.seq, "started": self.started, "handles": self.handles}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> SessionState:
+        return cls(
+            Label.from_json(data["context"]),
+            int(data.get("seq", 0)),
+            bool(data.get("started", False)),
+            data.get("handles") or {},
+        )
+
+
+def safe_id(session_id: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)[:128] or "unknown"
+
+
+@contextmanager
+def session_state(state_dir: Path, session_id: str) -> Iterator[SessionState]:
+    """세션 파일을 잠그고 상태를 읽어 주고, 끝나면 저장합니다."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    path = state_dir / f"{safe_id(session_id)}.json"
+    lock = path.with_suffix(".lock")
+    deadline = time.monotonic() + _LOCK_TIMEOUT
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > _LOCK_STALE:
+                    lock.unlink(missing_ok=True)
+                    continue
+            except FileNotFoundError:
+                continue
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"세션 상태 잠금을 얻지 못했습니다: {lock}") from None
+            time.sleep(0.02)
+    try:
+        state = SessionState.from_json(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else SessionState()
+        yield state
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state.to_json(), ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        lock.unlink(missing_ok=True)

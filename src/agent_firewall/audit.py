@@ -42,6 +42,11 @@ class AuditLog:
     def seq(self) -> int:
         return self._seq
 
+    def use(self, session: str, seq: int) -> None:
+        """다른 세션의 기록을 이어 씁니다(훅 모드의 방화벽 도구 서버)."""
+        self.session = session
+        self._seq = seq
+
     def __enter__(self) -> AuditLog:
         self.open()
         return self

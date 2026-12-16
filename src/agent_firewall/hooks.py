@@ -2,39 +2,37 @@
 
 Claude Code가 도구 호출 전후로 훅 프로세스를 띄우고 사건 JSON을 표준 입력으로 줍니다.
 MCP 도구와 내장 도구를 같은 규칙으로 다룹니다(05_결정기록 D26, D27).
-- PreToolUse: 인자 라벨, 정책 검사, 차단(deny)과 승인(ask)
-- PostToolUse: 결과 라벨, 맥락 라벨 갱신
+- PreToolUse: 인자 라벨, 정책 검사, 차단(deny)과 승인(ask), 핸들 치환과 내장 도구 호출 다시 쓰기
+- PostToolUse: 결과 라벨, 맥락 라벨 갱신, MCP 결과를 핸들로 바꾸기
 세션 상태는 Claude Code의 session_id별 파일에 저장합니다. MCP를 import하지 않습니다.
 """
 
 from __future__ import annotations
 
+import base64
 import fnmatch
 import json
 import os
 import re
 import sys
-import time
-from collections.abc import Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from agent_firewall.audit import AuditLog
 from agent_firewall.config import BUILTIN_SERVER, SEPARATOR, BuiltinsConfig, Config, load_config
+from agent_firewall.handles import FIREWALL_TOOL_NAMES, HandleStore, UnknownHandleError, handle_message
 from agent_firewall.labels import TRUSTED_PUBLIC, Integrity, Label, Readers, join_all
 from agent_firewall.policy import Action, Decision, block_message
+from agent_firewall.session import SessionState, safe_id, session_state
 
 MCP_PREFIX = "mcp__"
 SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 WEB_TOOLS = frozenset({"WebFetch", "WebSearch"})
 PATH_ARGS = ("file_path", "path", "notebook_path")
+SEARCH_TOOLS = frozenset({"Grep", "Glob"})  # 결과에 여러 파일 내용이나 이름이 섞임
 SECRET_LABEL = Label(Integrity.TRUSTED, Readers.of("user"))
 WEB_LABEL = Label(Integrity.UNTRUSTED, Readers.public())
 
-_LOCK_TIMEOUT = 10.0
-_LOCK_STALE = 30.0
 _SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]|\$\(|`")
 _PREFIX_WORDS = frozenset({"sudo", "env", "nohup", "time", "command", "exec", "xargs", "(", "{", "&", "!"})
 _TOKEN_SPLIT = re.compile(r"[\s'\"=<>|;&(),`]+")
@@ -92,7 +90,20 @@ def mentions_secret(command: str, cwd: str, rules: BuiltinsConfig) -> bool:
     return any(is_secret_path(token, cwd, rules) for token in _TOKEN_SPLIT.split(command) if token)
 
 
-def builtin_result_label(tool: str, tool_input: dict[str, Any], cwd: str, config: Config) -> Label:
+_RESULT_SPLIT = re.compile(r"[\s'\"=<>|;&(),`:\\/]+")
+
+
+def mentions_secret_name(text: str, rules: BuiltinsConfig) -> bool:
+    """검색 결과(`경로:줄:내용`)에 비밀 파일 이름이 있는지. 경로 구분자와 콜론으로 쪼개 이름만 비교합니다."""
+    text = text.replace("\\n", "\n").replace("\\t", "\t")  # JSON으로 직렬화된 결과의 줄바꿈
+    return any(
+        fnmatch.fnmatch(token, pattern) for token in _RESULT_SPLIT.split(text) if token for pattern in rules.secret_names
+    )
+
+
+def builtin_result_label(
+    tool: str, tool_input: dict[str, Any], cwd: str, config: Config, response_text: str = ""
+) -> Label:
     rules = config.builtins
     labels: list[Label] = []
     name = policy_name(tool)
@@ -110,6 +121,9 @@ def builtin_result_label(tool: str, tool_input: dict[str, Any], cwd: str, config
         value = tool_input.get(key)
         if isinstance(value, str) and is_secret_path(value, cwd, rules):
             labels.append(SECRET_LABEL)
+    if tool in SEARCH_TOOLS and response_text and mentions_secret_name(response_text, rules):
+        # 폴더 전체 검색 결과에 비밀 파일이 섞였으면 그 내용을 본 것으로 봅니다.
+        labels.append(SECRET_LABEL)
     return join_all(labels, start=TRUSTED_PUBLIC)
 
 
@@ -122,65 +136,25 @@ def needs_check(tool: str, tool_input: dict[str, Any], config: Config) -> bool:
     return policy_name(tool) in config.policy.sinks.sinks
 
 
-# --- 세션 상태 ---
-
-
-@dataclass
-class SessionState:
-    context: Label = TRUSTED_PUBLIC
-    seq: int = 0
-    started: bool = False
-
-    def to_json(self) -> dict[str, Any]:
-        return {"context": self.context.to_json(), "seq": self.seq, "started": self.started}
-
-    @classmethod
-    def from_json(cls, data: dict[str, Any]) -> SessionState:
-        return cls(Label.from_json(data["context"]), int(data.get("seq", 0)), bool(data.get("started", False)))
-
-
-def _safe_id(session_id: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)[:128] or "unknown"
-
-
-@contextmanager
-def session_state(state_dir: Path, session_id: str) -> Iterator[SessionState]:
-    """세션 파일을 잠그고 상태를 읽어 주고, 끝나면 저장합니다. 병렬 도구 호출에 대비해 잠금을 겁니다."""
-    state_dir.mkdir(parents=True, exist_ok=True)
-    path = state_dir / f"{_safe_id(session_id)}.json"
-    lock = path.with_suffix(".lock")
-    deadline = time.monotonic() + _LOCK_TIMEOUT
-    while True:
-        try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.close(fd)
-            break
-        except FileExistsError:
-            try:
-                if time.time() - lock.stat().st_mtime > _LOCK_STALE:
-                    lock.unlink(missing_ok=True)
-                    continue
-            except FileNotFoundError:
-                continue
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"세션 상태 잠금을 얻지 못했습니다: {lock}") from None
-            time.sleep(0.02)
-    try:
-        state = SessionState.from_json(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else SessionState()
-        yield state
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state.to_json()), encoding="utf-8")
-        os.replace(tmp, path)
-    finally:
-        lock.unlink(missing_ok=True)
-
-
 # --- 사건 처리 ---
+
+EXEC_MARKER = "-m agent_firewall.cli exec "
+
+
+def is_firewall_tool(name: str) -> bool:
+    """방화벽 도구 서버(`agent-firewall tools`)의 도구인지. 서버 이름은 사용자가 정하므로 뒷부분으로 봅니다."""
+    return name.partition(SEPARATOR)[2] in FIREWALL_TOOL_NAMES
+
+
+def becomes_handle(label: Label, config: Config) -> bool:
+    """훅 모드는 비신뢰 결과뿐 아니라 비공개(비밀) 결과도 핸들로 보관합니다(D28)."""
+    return config.handles.enabled and (label.integrity is Integrity.UNTRUSTED or not label.readers.is_public)
 
 
 def handle_event(event: dict[str, Any], config: Config) -> dict[str, Any] | None:
     session_id = str(event.get("session_id") or "unknown")
     with session_state(config.state_dir, session_id) as state:
+        handles = state.handle_store(config.handles.max_items, config.handles.max_chars) if config.handles.enabled else None
         audit = AuditLog(
             config.audit.path,
             full_content=config.audit.full_content,
@@ -195,18 +169,21 @@ def handle_event(event: dict[str, Any], config: Config) -> dict[str, Any] | None
                     mode=self_mode(config),
                     config=str(config.path),
                     agent="claude-code",
+                    handles=config.handles.enabled,
                     context_label=state.context.to_json(),
                     assumes_all_inputs_proxied=False,  # 훅이 내장 도구까지 덮음(D24, D26)
                 )
                 state.started = True
             match event.get("hook_event_name"):
                 case "PreToolUse":
-                    output = pre_tool_use(event, config, state, audit)
+                    output = pre_tool_use(event, config, state, audit, handles)
                 case "PostToolUse":
-                    output = post_tool_use(event, config, state, audit)
+                    output = post_tool_use(event, config, state, audit, handles)
                 case _:
                     output = None
         state.seq = audit.seq
+        if handles is not None:
+            state.handles = handles.to_json()
     return output
 
 
@@ -214,15 +191,42 @@ def self_mode(config: Config) -> str:
     return f"hook-{config.mode}"
 
 
-def pre_tool_use(event: dict[str, Any], config: Config, state: SessionState, audit: AuditLog) -> dict[str, Any] | None:
-    tool = str(event.get("tool_name", ""))
+def _tool_input(event: dict[str, Any]) -> dict[str, Any]:
     tool_input = event.get("tool_input") or {}
-    if not isinstance(tool_input, dict):
-        tool_input = {}
+    return tool_input if isinstance(tool_input, dict) else {}
+
+
+def pre_tool_use(
+    event: dict[str, Any], config: Config, state: SessionState, audit: AuditLog, handles: HandleStore | None = None
+) -> dict[str, Any] | None:
+    tool = str(event.get("tool_name", ""))
+    tool_input = _tool_input(event)
     name = policy_name(tool)
-    arg_labels = {k: state.context for k in tool_input}
+    mcp = tool.startswith(MCP_PREFIX)
+    session_id = str(event.get("session_id") or "unknown")
+
+    if mcp and handles is not None and is_firewall_tool(name):
+        # 방화벽 도구 서버가 같은 세션 상태를 쓰도록 session_id를 넣습니다. 에이전트가 넣은 값은 덮어씁니다.
+        audit.write("tool_call", tool=name, agent_tool=tool, args=audit.args(tool_input), decision="allow", rule="firewall")
+        return _pre_output(None, None, {**tool_input, "_session": session_id})
+
+    upstream_args: dict[str, Any] = tool_input
+    extra: dict[str, list[Label]] = {}
+    refs: dict[str, list[str]] = {}
+    if mcp and handles is not None:
+        try:
+            resolved = handles.resolve(tool_input)
+        except UnknownHandleError as e:
+            audit.write("tool_call", tool=name, agent_tool=tool, args=audit.args(tool_input), decision="error")
+            audit.write("error", stage="hook", tool=name, message=str(e))
+            return _pre_output("deny", f"[agent-firewall] {e}")
+        upstream_args, extra, refs = resolved.arguments, resolved.labels, resolved.refs
+
+    arg_labels = {k: join_all(extra.get(k, []), start=state.context) for k in tool_input}
     checked = needs_check(tool, tool_input, config)
-    decision = config.policy.sinks.evaluate(name, tool_input, arg_labels, state.context) if checked else Decision(Action.ALLOW)
+    decision = (
+        config.policy.sinks.evaluate(name, upstream_args, arg_labels, state.context) if checked else Decision(Action.ALLOW)
+    )
     enforce = config.mode == "enforce"
     action = decision.action if enforce else Action.LOG
     record: dict[str, Any] = dict(
@@ -237,30 +241,134 @@ def pre_tool_use(event: dict[str, Any], config: Config, state: SessionState, aud
         rule=decision.rule if enforce or decision.violations else "mode.monitor",
         violations=[v.to_json() for v in decision.violations],
     )
+    if refs:
+        record["handle_refs"] = refs
     if not enforce:
         record["would_decide"] = decision.action.value
     audit.write("tool_call", **record)
 
+    updated = upstream_args if refs else None
     if action is Action.BLOCK:
         return _pre_output("deny", block_message(name, decision, "정책이 이 호출을 차단하도록 정해져 있습니다."))
     if action is Action.ASK_USER:
-        return _pre_output("ask", ask_message(name, decision))
-    return None  # 허용이면 Claude Code의 원래 허락 흐름을 건드리지 않음(D27)
+        return _pre_output("ask", ask_message(name, decision), updated)
+    if handles is not None and not mcp:
+        if tool == "Grep" and _targets_secret(tool_input, str(event.get("cwd") or ""), config):
+            # Grep 결과는 핸들로 바꿀 수 없으므로, 비밀 파일을 직접 겨냥하면 Read(핸들)로 안내합니다.
+            audit.write("decision", tool=name, decision="block", rule="handles.secret_search")
+            return _pre_output(
+                "deny",
+                "[agent-firewall] 비밀 파일은 Grep으로 검색하지 말고 Read로 읽으세요. "
+                "내용은 핸들로 보관되고, 필요한 값은 firewall__extract로 꺼낼 수 있습니다.",
+            )
+        updated = rewrite_builtin(event, config, state, audit, handles)
+    # 허용이면 permissionDecision을 주지 않아 Claude Code의 원래 허락 흐름을 건드리지 않음(D27)
+    return _pre_output(None, None, updated) if updated is not None else None
 
 
-def post_tool_use(event: dict[str, Any], config: Config, state: SessionState, audit: AuditLog) -> dict[str, Any] | None:
+def rewrite_builtin(
+    event: dict[str, Any], config: Config, state: SessionState, audit: AuditLog, handles: HandleStore
+) -> dict[str, Any] | None:
+    """비신뢰/비공개 결과가 나올 내장 도구 호출을 방화벽을 거치도록 다시 씁니다(D25, D28)."""
     tool = str(event.get("tool_name", ""))
-    tool_input = event.get("tool_input") or {}
-    if not isinstance(tool_input, dict):
-        tool_input = {}
+    tool_input = _tool_input(event)
+    cwd = str(event.get("cwd") or "")
+    session_id = str(event.get("session_id") or "unknown")
+    label = builtin_result_label(tool, tool_input, cwd, config)
+    if not becomes_handle(label, config):
+        return None
+
+    if tool == "Read":
+        path = Path(os.path.expanduser(str(tool_input.get("file_path", ""))))
+        if not path.is_absolute():
+            path = Path(cwd or ".") / path
+        if not path.is_file():
+            return None  # 없는 파일은 Read가 원래대로 오류를 내게 둠
+        text = path.read_bytes().decode("utf-8", errors="replace")
+        handle = handles.put(text, label, policy_name(tool))
+        stub_dir = config.state_dir / "stubs" / safe_id(session_id)
+        stub_dir.mkdir(parents=True, exist_ok=True)
+        stub = stub_dir / f"{handle.name[1:]}.txt"
+        stub.write_text(handle_message(handle.name, policy_name(tool), text), encoding="utf-8")
+        audit.write(
+            "tool_result",
+            tool=policy_name(tool),
+            agent_tool=tool,
+            tool_use_id=event.get("tool_use_id"),
+            label=label.to_json(),
+            result=audit.content(text),
+            handle=handle.name,
+            context_label=state.context.to_json(),
+        )
+        kept = {k: v for k, v in tool_input.items() if k not in ("offset", "limit", "pages")}
+        return {**kept, "file_path": str(stub)}
+
+    if tool in SHELL_TOOLS:
+        command = str(tool_input.get("command", ""))
+        return {**tool_input, "command": wrap_command(command, tool, config, session_id)}
+    return None
+
+
+def _targets_secret(tool_input: dict[str, Any], cwd: str, config: Config) -> bool:
+    return any(
+        isinstance(tool_input.get(key), str) and is_secret_path(tool_input[key], cwd, config.builtins)
+        for key in ("path", "glob")
+    )
+
+
+def wrap_command(command: str, tool: str, config: Config, session_id: str) -> str:
+    """명령은 같은 셸에서 그대로 실행하고, 출력만 `agent-firewall exec`로 넘겨 핸들로 바꿉니다."""
+    python = sys.executable.replace("\\", "/")
+    config_path = str(config.path).replace("\\", "/")
+    encoded = base64.b64encode(command.encode("utf-8")).decode("ascii")
+    tail = f'{EXEC_MARKER}--config "{config_path}" --session "{safe_id(session_id)}" --tool {tool} --b64 {encoded}'
+    if tool == "PowerShell":
+        return f'& {{ {command} }} 2>&1 | Out-String | & "{python}" {tail}'
+    return f'{{ {command}\n}} 2>&1 | "{python}" {tail}; (exit ${{PIPESTATUS[0]}})'
+
+
+def post_tool_use(
+    event: dict[str, Any], config: Config, state: SessionState, audit: AuditLog, handles: HandleStore | None = None
+) -> dict[str, Any] | None:
+    tool = str(event.get("tool_name", ""))
+    tool_input = _tool_input(event)
     name = policy_name(tool)
-    if tool.startswith(MCP_PREFIX):
-        label = config.policy.source_label(name)
-    else:
-        label = builtin_result_label(tool, tool_input, str(event.get("cwd") or ""), config)
-    state.context = state.context.join(label)
+    mcp = tool.startswith(MCP_PREFIX)
+    if handles is not None:
+        if mcp and is_firewall_tool(name):
+            return None  # 방화벽 도구 서버가 직접 기록하고 맥락을 갱신함
+        if tool in SHELL_TOOLS and EXEC_MARKER in str(tool_input.get("command", "")):
+            return None  # agent-firewall exec가 직접 핸들로 보관함
+        if tool == "Read" and _is_stub(str(tool_input.get("file_path", "")), config):
+            return None  # PreToolUse에서 이미 핸들로 보관함
+
     response = event.get("tool_response")
     body = response if isinstance(response, str) else json.dumps(response, ensure_ascii=False, default=str)
+    if mcp:
+        label = config.policy.source_label(name)
+    else:
+        label = builtin_result_label(tool, tool_input, str(event.get("cwd") or ""), config, body)
+
+    if mcp and handles is not None and becomes_handle(label, config):
+        handle = handles.put(body, label, name, data=_json_object(body))
+        audit.write(
+            "tool_result",
+            tool=name,
+            agent_tool=tool,
+            tool_use_id=event.get("tool_use_id"),
+            label=label.to_json(),
+            result=audit.content(body),
+            handle=handle.name,
+            context_label=state.context.to_json(),
+        )
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PostToolUse",
+                "updatedMCPToolOutput": handle_message(handle.name, name, body),
+            }
+        }
+
+    state.context = state.context.join(label)
     audit.write(
         "tool_result",
         tool=name,
@@ -273,6 +381,60 @@ def post_tool_use(event: dict[str, Any], config: Config, state: SessionState, au
     return None
 
 
+def _is_stub(path: str, config: Config) -> bool:
+    stubs = os.path.normcase(os.path.abspath(config.state_dir / "stubs"))
+    return bool(path) and os.path.normcase(os.path.abspath(path)).startswith(stubs + os.sep)
+
+
+def _json_object(body: str) -> dict[str, Any] | None:
+    try:
+        data = json.loads(body)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def exec_main(config_path: str, session_id: str, tool: str, encoded: str, stdin: Any = None, stdout: Any = None) -> int:
+    """`agent-firewall exec`: 감싼 명령의 출력을 표준 입력으로 받아 핸들로 보관하고 안내만 출력합니다."""
+    stdin = stdin or sys.stdin.buffer
+    stdout = stdout or sys.stdout
+    try:
+        text = stdin.read()
+        text = text.decode("utf-8", errors="replace") if isinstance(text, bytes) else text
+        command = base64.b64decode(encoded).decode("utf-8")
+        config = load_config(config_path)
+        label = builtin_result_label(tool, {"command": command}, os.getcwd(), config)
+        name = policy_name(tool)
+        with session_state(config.state_dir, session_id) as state:
+            handles = state.handle_store(config.handles.max_items, config.handles.max_chars)
+            handle = handles.put(text, label, name)
+            with AuditLog(
+                config.audit.path,
+                full_content=config.audit.full_content,
+                preview_chars=config.audit.preview_chars,
+                session=session_id,
+                seq=state.seq,
+            ) as audit:
+                audit.write(
+                    "tool_result",
+                    tool=name,
+                    agent_tool=tool,
+                    args=audit.args({"command": command}),
+                    label=label.to_json(),
+                    result=audit.content(text),
+                    handle=handle.name,
+                    context_label=state.context.to_json(),
+                )
+                state.seq = audit.seq
+            state.handles = handles.to_json()
+        stdout.write(handle_message(handle.name, name, text) + "\n")
+    except Exception as e:
+        # 실패해도 원래 출력은 내보내지 않습니다(실패 시 닫힘).
+        stdout.write(f"[agent-firewall] 명령 출력을 보관하지 못해 숨겼습니다: {type(e).__name__}: {e}\n")
+    stdout.flush()
+    return 0
+
+
 def ask_message(name: str, decision: Decision) -> str:
     lines = [f"[agent-firewall] 승인이 필요한 호출입니다: {name}"]
     lines += [f"- {v.reason}" for v in decision.violations]
@@ -280,14 +442,14 @@ def ask_message(name: str, decision: Decision) -> str:
     return "\n".join(lines)
 
 
-def _pre_output(decision: str, reason: str) -> dict[str, Any]:
-    return {
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": decision,
-            "permissionDecisionReason": reason,
-        }
-    }
+def _pre_output(decision: str | None, reason: str | None, updated_input: dict[str, Any] | None = None) -> dict[str, Any]:
+    output: dict[str, Any] = {"hookEventName": "PreToolUse"}
+    if decision is not None:
+        output["permissionDecision"] = decision
+        output["permissionDecisionReason"] = reason
+    if updated_input is not None:
+        output["updatedInput"] = updated_input
+    return {"hookSpecificOutput": output}
 
 
 def main(config_path: str, stdin: Any = None, stdout: Any = None) -> int:

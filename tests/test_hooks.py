@@ -49,24 +49,6 @@ def test_policy_name():
     assert hooks.policy_name("Bash") == "builtin__Bash"
 
 
-@pytest.fixture
-def hook_config(tmp_path):
-    """Claude Code 기본 정책 + 가짜 메일 정책을 합친 훅 모드 설정."""
-    base = yaml.safe_load((ROOT / "examples" / "policies" / "claude-code.yaml").read_text(encoding="utf-8"))
-    mail = yaml.safe_load((ROOT / "examples" / "policies" / "mail.yaml").read_text(encoding="utf-8"))
-    base["sources"] = {**base.get("sources", {}), **mail["sources"]}
-    base["sinks"] = {**base["sinks"], **mail["sinks"]}
-    base["principals"] = mail["principals"]
-
-    def make(mode="enforce", **extra):
-        data = {"version": 1, "audit": {"path": "audit.jsonl"}, "mode": mode, "policy": base, "state": {"dir": "state"}, **extra}
-        path = tmp_path / f"hooks-{mode}.yaml"
-        path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-        return path
-
-    return make
-
-
 class Session:
     def __init__(self, config_path, session_id="s1", cwd="/work"):
         self.config_path = config_path

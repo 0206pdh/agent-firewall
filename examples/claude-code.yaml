@@ -1,5 +1,5 @@
 # Claude Code 훅 모드 설정 (05_결정기록 D26). 상위 서버를 띄우지 않으므로 upstreams가 없습니다.
-# 등록: examples/claude-code-settings.json 참고
+# 등록: 훅은 examples/claude-code-settings.json, 방화벽 도구 서버는 README의 "Claude Code 훅 모드" 참고
 version: 1
 
 audit:
@@ -12,4 +12,10 @@ mode: enforce                             # monitor: 기록만(D17), enforce: �
 policy: policies/claude-code.yaml
 
 state:
-  dir: ~/.agent-firewall/sessions         # 세션별 맥락 라벨(훅은 호출마다 새 프로세스)
+  dir: ~/.agent-firewall/sessions         # 세션별 맥락 라벨과 핸들(훅은 호출마다 새 프로세스). 비밀 파일 내용이 들어갈 수 있음
+
+handles:                                  # 비신뢰, 비공개 결과를 핸들로 보관 (D19, D28)
+  enabled: true
+
+extract:                                  # firewall__extract의 격리 LLM (D21, D23)
+  model: claude-opus-5-5
