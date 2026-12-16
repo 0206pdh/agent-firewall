@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -22,6 +23,7 @@ from agent_firewall.labels import TRUSTED_PUBLIC, Label
 
 _LOCK_TIMEOUT = 30.0
 _LOCK_STALE = 120.0
+STALE_DAYS = 7  # 끝났다는 신호를 못 받은 세션 파일도 이 기간이 지나면 지움(D36)
 
 
 @dataclass
@@ -81,3 +83,27 @@ def session_state(state_dir: Path, session_id: str) -> Iterator[SessionState]:
         os.replace(tmp, path)
     finally:
         lock.unlink(missing_ok=True)
+
+
+def remove_session(state_dir: Path, session_id: str) -> None:
+    """세션 파일과 핸들 안내 파일을 지웁니다. 핸들에는 비밀 파일 내용이 들어 있을 수 있습니다(D36)."""
+    sid = safe_id(session_id)
+    for suffix in (".json", ".lock", ".tmp"):
+        (state_dir / f"{sid}{suffix}").unlink(missing_ok=True)
+    shutil.rmtree(state_dir / "stubs" / sid, ignore_errors=True)
+
+
+def remove_stale_sessions(state_dir: Path, max_age_days: float = STALE_DAYS) -> int:
+    """오래된 세션 파일을 지웁니다. 지운 세션 수를 돌려줍니다."""
+    if not state_dir.is_dir():
+        return 0
+    cutoff = time.time() - max_age_days * 86400
+    removed = 0
+    for path in state_dir.glob("*.json"):
+        try:
+            if path.stat().st_mtime < cutoff:
+                remove_session(state_dir, path.stem)
+                removed += 1
+        except FileNotFoundError:
+            continue
+    return removed

@@ -1,6 +1,7 @@
 """훅 모드의 핸들 방식(D28): 비밀 파일과 외부 데이터를 에이전트에게 보여 주지 않고 핸들로 다룹니다."""
 
 import base64
+import os
 import io
 import json
 import shutil
@@ -210,3 +211,28 @@ def test_external_documents_become_handles(handle_session, tmp_path):
     state, store = state_of(s)
     assert store.get("$h1").label.integrity.value == "untrusted"
     assert state.context.to_json() == TRUSTED_PUBLIC
+
+
+def test_session_end_removes_state_and_stubs(handle_session):
+    s = handle_session
+    stub = updated(s.pre("Read", {"file_path": ".env"}))["file_path"]
+    config = load_config(s.config_path)
+    state_file = config.state_dir / f"{s.session_id}.json"
+    assert state_file.exists() and os.path.exists(stub)
+    assert s._run({"hook_event_name": "SessionEnd", "session_id": s.session_id, "reason": "exit"}) is None
+    assert not state_file.exists() and not os.path.exists(stub)
+    end = s.events("session_end")[-1]
+    assert end["reason"] == "exit" and end["handles"] == 1
+
+
+def test_stale_sessions_are_removed(handle_session):
+    from agent_firewall.session import remove_stale_sessions
+
+    s = handle_session
+    s.pre("Read", {"file_path": ".env"})
+    config = load_config(s.config_path)
+    old = config.state_dir / "old-session.json"
+    old.write_text("{}", encoding="utf-8")
+    os.utime(old, (0, 0))
+    assert remove_stale_sessions(config.state_dir) == 1
+    assert not old.exists() and (config.state_dir / f"{s.session_id}.json").exists()

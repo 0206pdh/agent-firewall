@@ -116,7 +116,7 @@ uv run pytest            # 테스트 184개
 /plugin install agent-firewall --marketplace 0206pdh/agent-firewall
 ```
 
-이 한 줄로 훅과 방화벽 도구 서버(`firewall__extract`, `firewall__show`, `firewall__reveal`)가 함께 등록됩니다. 첫 도구 호출은 uv가 의존성을 설치하느라 조금 느릴 수 있습니다. 감사 로그는 `~/.agent-firewall/audit.jsonl`, 세션 상태는 `~/.agent-firewall/sessions`에 쌓입니다.
+이 한 줄로 훅과 방화벽 도구 서버(`firewall__extract`, `firewall__show`, `firewall__reveal`)가 함께 등록됩니다. 첫 도구 호출은 uv가 의존성을 설치하느라 조금 느릴 수 있습니다. 감사 로그는 `~/.agent-firewall/audit.jsonl`에 쌓입니다. 세션 상태(비밀 파일 내용이 들어갈 수 있는 핸들 포함)는 `~/.agent-firewall/sessions`에 있다가 세션이 끝나면 지워집니다. 서브에이전트는 부모와 같은 세션을 쓰므로 방화벽을 우회하는 통로가 되지 않습니다.
 
 정책을 바꾸려면 클론한 폴더에서 `uv run agent-firewall init`을 실행합니다. 기본 설정과 정책이 `~/.agent-firewall/`에 복사되고, 고친 내용은 다음 도구 호출부터 반영됩니다. 메시지를 한국어로 보려면 그 설정의 `language`를 `ko`로 바꿉니다.
 

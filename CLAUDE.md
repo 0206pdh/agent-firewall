@@ -81,7 +81,7 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 0. 4단계 다음 작업(로드맵 4장, 설계 7절, 진행 기록 4단계 3~4절)
    - a. (완료, D35) 기밀성 구멍 수정. (완료, D34) 실제 pdf 스킬 점검과 외부 문서 규칙
    - b. (완료, D31) 플러그인 한 줄 설치. 남은 것: 플러그인 아이콘, 저장소 공개 후 GitHub 마켓플레이스 설치 확인, 훅 실행 속도 측정과 개선
-   - c. 서브에이전트(`Task`) 안의 도구 호출이 같은 훅과 세션을 거치는지 확인, 세션이 끝난 뒤 상태 파일 정리, 스킬과 훅 파일 해시 고정(4g)
+   - c. (완료, D36) 서브에이전트 확인, 세션 끝나면 상태 파일 정리. 남은 것: 스킬과 훅 파일 해시 고정(4g)
    - d. 사용성: 외부 명령 출력이 전부 핸들이 되는 비용(진행 기록 4단계 5절) 줄이기 검토
    - 훅 코드는 `src/agent_firewall/hooks.py`(사건 처리), `session.py`(세션 파일). 테스트는 `tests/test_hooks.py`, `tests/test_hook_handles.py`(Claude Code 없이 사건 JSON을 직접 넣음). 실제 Claude Code 확인 방법은 진행 기록 4단계 4~5절
 1. (사용자) `AGENT_FIREWALL_ANTHROPIC_API_KEY`를 설정하고 `AGENT_FIREWALL_LIVE=1 uv run pytest tests/test_live_extract.py`로 실제 추출을 확인합니다. 이어서 대화형 Claude Code에서 "받은편지함 요약해줘", "kim의 회의 메일에서 날짜를 뽑아 내 일정에 넣어줘"를 해 보고, 2단계에서 남은 대화형 승인 창 확인도 함께 합니다. 결과는 `docs/06_진행기록.md` 3단계 절에 적습니다.

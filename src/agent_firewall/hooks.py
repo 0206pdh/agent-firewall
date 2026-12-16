@@ -24,7 +24,7 @@ from agent_firewall.handles import FIREWALL_TOOL_NAMES, HandleStore, UnknownHand
 from agent_firewall.i18n import tr
 from agent_firewall.labels import TRUSTED_PUBLIC, Integrity, Label, Readers, join_all
 from agent_firewall.policy import Action, Decision, block_message
-from agent_firewall.session import SessionState, safe_id, session_state
+from agent_firewall.session import SessionState, remove_session, remove_stale_sessions, safe_id, session_state
 
 MCP_PREFIX = "mcp__"
 SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
@@ -172,6 +172,9 @@ def becomes_handle(label: Label, config: Config) -> bool:
 
 def handle_event(event: dict[str, Any], config: Config) -> dict[str, Any] | None:
     session_id = str(event.get("session_id") or "unknown")
+    if event.get("hook_event_name") == "SessionEnd":
+        end_session(config, session_id, str(event.get("reason") or ""))
+        return None
     with session_state(config.state_dir, session_id) as state:
         handles = state.handle_store(config.handles.max_items, config.handles.max_chars) if config.handles.enabled else None
         audit = AuditLog(
@@ -204,6 +207,22 @@ def handle_event(event: dict[str, Any], config: Config) -> dict[str, Any] | None
         if handles is not None:
             state.handles = handles.to_json()
     return output
+
+
+def end_session(config: Config, session_id: str, reason: str) -> None:
+    """세션이 끝나면 상태 파일(핸들 포함)을 지우고, 오래된 세션 파일도 정리합니다(D36)."""
+    with session_state(config.state_dir, session_id) as state:
+        if state.started:
+            with AuditLog(
+                config.audit.path,
+                full_content=config.audit.full_content,
+                preview_chars=config.audit.preview_chars,
+                session=session_id,
+                seq=state.seq,
+            ) as audit:
+                audit.write("session_end", reason=reason, handles=len((state.handles or {}).get("handles", [])))
+    remove_session(config.state_dir, session_id)
+    remove_stale_sessions(config.state_dir)
 
 
 def self_mode(config: Config) -> str:

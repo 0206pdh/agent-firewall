@@ -1,5 +1,5 @@
 {
-  "description": "agent-firewall: labels every tool result, replaces secrets and untrusted content with handles, and checks outbound calls (shell egress, WebFetch, MCP writes) against the policy before they run. The first call may take longer while uv installs dependencies.",
+  "description": "agent-firewall: labels every tool result, replaces secrets and untrusted content with handles, and checks outbound calls (shell egress, WebFetch, MCP writes) against the policy before they run. When a session ends, its state (which can hold secret file contents as handles) is deleted. The first call may take longer while uv installs dependencies.",
   "hooks": {
     "PreToolUse": [
       {
@@ -21,6 +21,17 @@
             "type": "command",
             "command": "uv run --quiet --project \"${CLAUDE_PLUGIN_ROOT}\" agent-firewall hook",
             "timeout": 120
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet --project \"${CLAUDE_PLUGIN_ROOT}\" agent-firewall hook",
+            "timeout": 30
           }
         ]
       }
