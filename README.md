@@ -116,7 +116,7 @@ This is the main mode. Your existing MCP setup stays as it is. You need [uv](htt
 /plugin install agent-firewall --marketplace 0206pdh/agent-firewall
 ```
 
-That registers the hooks and the firewall tool server (`firewall__extract`, `firewall__show`, `firewall__reveal`). The first tool call can take a little longer while uv installs dependencies. The audit log goes to `~/.agent-firewall/audit.jsonl`, and session state goes to `~/.agent-firewall/sessions`.
+That registers the hooks and the firewall tool server (`firewall__extract`, `firewall__show`, `firewall__reveal`). The first tool call can take a little longer while uv installs dependencies. The audit log goes to `~/.agent-firewall/audit.jsonl`. Session state (including handles, which can hold secret file contents) lives in `~/.agent-firewall/sessions` and is deleted when the session ends. Subagents share their parent's session, so they cannot be used to get around the firewall.
 
 To change the policy, run `uv run agent-firewall init` in a clone. It copies the default config and policy to `~/.agent-firewall/`, and the hook picks up edits on the next tool call.
 

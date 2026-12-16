@@ -3,13 +3,33 @@
     "PreToolUse": [
       {
         "matcher": ".*",
-        "hooks": [{ "type": "command", "command": "uv run --quiet --directory /ABS/PATH/TO/agent-firewall agent-firewall hook --config /ABS/PATH/TO/agent-firewall/examples/claude-code.yaml" }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet --directory /ABS/PATH/TO/agent-firewall agent-firewall hook --config /ABS/PATH/TO/agent-firewall/examples/claude-code.yaml"
+          }
+        ]
       }
     ],
     "PostToolUse": [
       {
         "matcher": ".*",
-        "hooks": [{ "type": "command", "command": "uv run --quiet --directory /ABS/PATH/TO/agent-firewall agent-firewall hook --config /ABS/PATH/TO/agent-firewall/examples/claude-code.yaml" }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet --directory /ABS/PATH/TO/agent-firewall agent-firewall hook --config /ABS/PATH/TO/agent-firewall/examples/claude-code.yaml"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet --directory /ABS/PATH/TO/agent-firewall agent-firewall hook --config /ABS/PATH/TO/agent-firewall/examples/claude-code.yaml"
+          }
+        ]
       }
     ]
   }
