@@ -36,7 +36,7 @@ WEB_LABEL = Label(Integrity.UNTRUSTED, Readers.public())
 
 _SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]|\$\(|`")
 _PREFIX_WORDS = frozenset({"sudo", "env", "nohup", "time", "command", "exec", "xargs", "(", "{", "&", "!"})
-_TOKEN_SPLIT = re.compile(r"[\s'\"=<>|;&(),`]+")
+_TOKEN_SPLIT = re.compile(r"[\s'\"=<>|;&(),`@]+")  # @는 curl -d @파일
 
 
 # --- 도구 이름과 내장 도구 규칙 (D27) ---
@@ -223,6 +223,9 @@ def pre_tool_use(
             return _pre_output("deny", f"[agent-firewall] {e}")
         upstream_args, extra, refs = resolved.arguments, resolved.labels, resolved.refs
 
+    if tool in SHELL_TOOLS and mentions_secret(str(tool_input.get("command", "")), str(event.get("cwd") or ""), config.builtins):
+        # `curl -d @.env ...`처럼 셸이 비밀 파일을 직접 읽어 보내면 에이전트 맥락은 깨끗해도 명령 자체가 비밀을 싣습니다(D32).
+        extra = {**extra, "command": [*extra.get("command", []), SECRET_LABEL]}
     arg_labels = {k: join_all(extra.get(k, []), start=state.context) for k in tool_input}
     checked = needs_check(tool, tool_input, config)
     decision = (

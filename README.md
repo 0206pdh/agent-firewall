@@ -16,6 +16,12 @@ English | [한국어](README.ko.md)
 
 </div>
 
+<p align="center">
+  <img src="docs/demo.gif" alt="A hijacked agent tries to leak .env: the secret becomes a handle, and both exfiltration attempts are stopped" width="680">
+  <br>
+  <sub>Replayed tool calls of a prompt-injected agent; the firewall responses are real (<code>uv run --group demo python demo/fooled_agent.py</code>).</sub>
+</p>
+
 ---
 
 ## The problem
@@ -99,7 +105,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.13.
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 177 tests
+uv run pytest            # 184 tests
 ```
 
 ### Option A: Claude Code plugin, one line (covers skills, built-in tools and MCP)
@@ -180,7 +186,7 @@ Use `mode: monitor` to log what *would* have been blocked without blocking anyth
 
 - Malicious MCP servers or skills (tool poisoning). Hash pinning is planned.
 - Wrong answers. A fooled agent can still write a bad summary; it just can't exfiltrate.
-- Egress the firewall cannot see: shell commands are classified by pattern (`curl`, `git push`, ...), so `python -c "requests.post(...)"` slips through. Network-level control is planned.
+- Egress the firewall cannot see: shell commands are classified by pattern (`curl`, `git push`, ...), so `python -c "requests.post(...)"` slips through, and so does a secret read through a variable or a script instead of a visible path. Network-level control is planned.
 - Short attacker-written strings that pass through bounded extraction (for example a 64-character email subject).
 
 Full threat model and design decisions (in Korean): [docs/](docs/).

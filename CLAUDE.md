@@ -29,7 +29,8 @@ AI 에이전트와 MCP 서버 사이에 들어가는 **MCP 프록시 방화벽**
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync                 # Python 3.13, mcp 2.3.x, pyyaml, pytest, pytest-asyncio
-uv run pytest           # 테스트 실행 (177개 + 실제 API 2개 건너뜀, 약 5분. 통합 테스트가 하위 프로세스를 띄움)
+uv run pytest           # 테스트 실행 (184개 + 실제 API 2개 건너뜀, 약 5분. 통합 테스트가 하위 프로세스를 띄움)
+uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README 시연 GIF 다시 만들기
 ```
 
 - `uv`가 없으면 먼저 설치합니다(`brew install uv` 또는 공식 설치 스크립트).

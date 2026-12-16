@@ -16,6 +16,12 @@ AI 에이전트를 위한 결정적 데이터 흐름 방화벽입니다. 에이�
 
 </div>
 
+<p align="center">
+  <img src="docs/demo.gif" alt="속은 에이전트가 .env를 빼내려 함: 비밀은 핸들이 되고, 유출 시도 두 번은 모두 멈춤" width="680">
+  <br>
+  <sub>프롬프트 인젝션에 속은 에이전트의 도구 호출을 재생한 것이고, 방화벽 응답은 실제입니다(<code>uv run --group demo python demo/fooled_agent.py</code>).</sub>
+</p>
+
 ---
 
 ## 문제
@@ -99,7 +105,7 @@ agent-firewall은 **모델이 속는다고 가정하고**, 속더라도 피해�
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 테스트 177개
+uv run pytest            # 테스트 184개
 ```
 
 ### 방법 A: Claude Code 플러그인, 한 줄 설치 (스킬, 내장 도구, MCP 모두)
@@ -180,7 +186,7 @@ sinks:                                       # 호출 실행 전 검사
 
 - 악성 MCP 서버나 스킬 자체(도구 설명 오염). 해시 고정을 계획하고 있습니다.
 - 틀린 답변. 속은 에이전트가 엉뚱한 요약을 쓸 수는 있습니다. 다만 밖으로 빼내지는 못합니다.
-- 방화벽이 알아보지 못하는 전송. 셸 명령은 패턴(`curl`, `git push` 등)으로 판단하므로 `python -c "requests.post(...)"` 같은 경우는 빠져나갑니다. 네트워크 단 통제를 계획하고 있습니다.
+- 방화벽이 알아보지 못하는 전송. 셸 명령은 패턴(`curl`, `git push` 등)으로 판단하므로 `python -c "requests.post(...)"` 같은 경우나, 비밀을 드러난 경로 대신 변수나 다른 스크립트로 읽는 경우는 빠져나갑니다. 네트워크 단 통제를 계획하고 있습니다.
 - 제한된 추출을 통과하는 짧은 공격 문자열(예: 64자 이하 메일 제목)
 
 전체 위협 모델과 설계 결정: [docs/](docs/)
