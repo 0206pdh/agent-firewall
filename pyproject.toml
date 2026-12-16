@@ -1,7 +1,9 @@
 [project]
 name = "agent-firewall"
 version = "0.1.0"
-description = "MCP proxy firewall that blocks prompt-injection-driven tool calls via information flow control"
+description = "Deterministic data-flow firewall for AI agents: your agent can be fooled, your secrets do not have to leak."
+license = "MIT"
+license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
