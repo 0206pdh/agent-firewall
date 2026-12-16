@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [{ "type": "command", "command": "uv run --quiet --directory <레포 절대경로> agent-firewall hook --config <레포 절대경로>/examples/claude-code.yaml" }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [{ "type": "command", "command": "uv run --quiet --directory <레포 절대경로> agent-firewall hook --config <레포 절대경로>/examples/claude-code.yaml" }]
+      }
+    ]
+  }
+}

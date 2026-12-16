@@ -1,0 +1,15 @@
+# Claude Code 훅 모드 설정 (05_결정기록 D26). 상위 서버를 띄우지 않으므로 upstreams가 없습니다.
+# 등록: examples/claude-code-settings.json 참고
+version: 1
+
+audit:
+  path: ../audit-hooks.jsonl
+  full_content: false
+  preview_chars: 200
+
+mode: enforce                             # monitor: 기록만(D17), enforce: 차단과 승인 요청
+
+policy: policies/claude-code.yaml
+
+state:
+  dir: ~/.agent-firewall/sessions         # 세션별 맥락 라벨(훅은 호출마다 새 프로세스)

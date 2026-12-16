@@ -18,7 +18,8 @@ from agent_firewall.labels import Integrity, Label, Readers
 from agent_firewall.policy import Action, SinkPolicy, parse_action, parse_sinks
 
 SEPARATOR = "__"
-RESERVED_SERVER_NAMES = frozenset({"firewall"})  # firewall__extract 등 방화벽 자체 도구용 (3단계)
+BUILTIN_SERVER = "builtin"  # 훅 모드의 내장 도구: builtin__Bash 등 (D27)
+RESERVED_SERVER_NAMES = frozenset({"firewall", BUILTIN_SERVER})  # firewall__extract 등 방화벽 자체 도구용 (3단계)
 _SERVER_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 _MODES = frozenset({"monitor", "enforce"})  # monitor: 판단을 기록만 함(D17), enforce: 실제로 차단/승인
 
@@ -64,6 +65,29 @@ class ExtractConfig:
 
 _EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
+# 내장 도구 규칙의 기본값 (D27). 명령은 첫 단어(또는 첫 두 단어)로 비교합니다.
+DEFAULT_FETCH_COMMANDS = (
+    "curl", "wget", "http", "https", "gh", "git clone", "git pull", "git fetch", "lynx", "w3m",
+    "invoke-webrequest", "invoke-restmethod", "iwr", "irm",
+)
+DEFAULT_EGRESS_COMMANDS = (
+    "curl", "wget", "http", "https", "gh", "git push", "scp", "sftp", "ftp", "rsync", "ssh", "nc", "ncat", "telnet",
+    "invoke-webrequest", "invoke-restmethod", "iwr", "irm", "send-mailmessage",
+)
+DEFAULT_SECRET_NAMES = (
+    ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa", "id_ed25519", "id_ecdsa",
+    ".npmrc", ".pypirc", ".netrc", ".git-credentials", "credentials", "*.kdbx",
+)
+DEFAULT_SECRET_DIRS = ("~/.ssh", "~/.aws", "~/.azure", "~/.config/gcloud", "~/.kube", "~/.docker", "~/.gnupg")
+
+
+@dataclass(frozen=True)
+class BuiltinsConfig:
+    fetch_commands: tuple[str, ...] = DEFAULT_FETCH_COMMANDS
+    egress_commands: tuple[str, ...] = DEFAULT_EGRESS_COMMANDS
+    secret_names: tuple[str, ...] = DEFAULT_SECRET_NAMES
+    secret_dirs: tuple[str, ...] = DEFAULT_SECRET_DIRS
+
 
 @dataclass(frozen=True)
 class PolicyConfig:
@@ -85,6 +109,8 @@ class Config:
     path: Path
     handles: HandlesConfig = field(default_factory=HandlesConfig)
     extract: ExtractConfig = field(default_factory=ExtractConfig)
+    builtins: BuiltinsConfig = field(default_factory=BuiltinsConfig)
+    state_dir: Path = field(default_factory=lambda: Path.home() / ".agent-firewall" / "sessions")
 
 
 def load_config(path: str | Path) -> Config:
@@ -95,7 +121,12 @@ def load_config(path: str | Path) -> Config:
 
 def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Config:
     root = _mapping(data, "설정 파일")
-    _check_keys(root, "설정 파일", required={"version", "upstreams", "audit"}, optional={"mode", "policy", "handles", "extract"})
+    _check_keys(
+        root,
+        "설정 파일",
+        required={"version", "audit"},
+        optional={"upstreams", "mode", "policy", "handles", "extract", "builtins", "state"},
+    )
     if root["version"] != 1:
         raise ConfigError(f"version은 1이어야 합니다: {root['version']!r}")
 
@@ -103,14 +134,15 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
     if mode not in _MODES:
         raise ConfigError(f"mode는 {sorted(_MODES)} 중 하나여야 합니다: {mode!r}")
 
-    upstreams = _parse_upstreams(root["upstreams"], base_dir)
+    # 훅 모드(D26)는 상위 서버를 띄우지 않으므로 upstreams가 없어도 됩니다.
+    upstreams = _parse_upstreams(root["upstreams"], base_dir) if "upstreams" in root else {}
     audit = _parse_audit(root["audit"], base_dir)
 
     policy_data = root.get("policy", {})
     if isinstance(policy_data, str):
         policy_path = _resolve(policy_data, base_dir)
         policy_data = _load_yaml(policy_path)
-    policy = _parse_policy(policy_data, set(upstreams))
+    policy = _parse_policy(policy_data, set(upstreams) if upstreams else None)
 
     return Config(
         upstreams=upstreams,
@@ -120,7 +152,33 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
         path=path or base_dir,
         handles=_parse_handles(root.get("handles")),
         extract=_parse_extract(root.get("extract")),
+        builtins=_parse_builtins(root.get("builtins")),
+        state_dir=_parse_state_dir(root.get("state"), base_dir),
     )
+
+
+def _parse_builtins(data: Any) -> BuiltinsConfig:
+    builtins = _mapping(data, "builtins")
+    keys = ("fetch_commands", "egress_commands", "secret_names", "secret_dirs")
+    _check_keys(builtins, "builtins", optional=set(keys))
+    values: dict[str, tuple[str, ...]] = {}
+    for key in keys:
+        if key in builtins:
+            items = builtins[key]
+            if not isinstance(items, list) or not all(isinstance(i, str) and i.strip() for i in items):
+                raise ConfigError(f"builtins.{key}는 비어 있지 않은 문자열 목록이어야 합니다.")
+            values[key] = tuple(i.strip().lower() if key.endswith("commands") else i.strip() for i in items)
+    return BuiltinsConfig(**values)
+
+
+def _parse_state_dir(data: Any, base_dir: Path) -> Path:
+    state = _mapping(data, "state")
+    _check_keys(state, "state", optional={"dir"})
+    if "dir" not in state:
+        return Path.home() / ".agent-firewall" / "sessions"
+    if not isinstance(state["dir"], str) or not state["dir"]:
+        raise ConfigError("state.dir는 비어 있지 않은 문자열이어야 합니다.")
+    return _resolve(state["dir"], base_dir)
 
 
 def _parse_handles(data: Any) -> HandlesConfig:
@@ -214,7 +272,7 @@ def _parse_audit(data: Any, base_dir: Path) -> AuditConfig:
     return AuditConfig(path=_resolve(audit["path"], base_dir), full_content=full_content, preview_chars=preview_chars)
 
 
-def _parse_policy(data: Any, servers: set[str]) -> PolicyConfig:
+def _parse_policy(data: Any, servers: set[str] | None) -> PolicyConfig:
     policy = _mapping(data, "policy")
     _check_keys(policy, "policy", optional={"version", "principals", "defaults", "sources", "sinks"})
 
@@ -259,11 +317,12 @@ def _parse_policy(data: Any, servers: set[str]) -> PolicyConfig:
     )
 
 
-def _check_tool_name(tool: Any, where: str, servers: set[str]) -> None:
+def _check_tool_name(tool: Any, where: str, servers: set[str] | None) -> None:
+    """servers가 None이면(훅 모드) 서버 이름은 검사하지 않습니다(D27)."""
     server, sep, _ = str(tool).partition(SEPARATOR)
     if not sep:
         raise ConfigError(f"{where}: 도구 이름은 '<서버>{SEPARATOR}<도구>' 형식이어야 합니다.")
-    if server not in servers:
+    if servers is not None and server != BUILTIN_SERVER and server not in servers:
         raise ConfigError(f"{where}: upstreams에 없는 서버 '{server}'입니다.")
 
 

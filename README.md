@@ -36,6 +36,14 @@ claude mcp add agent-firewall -- uv run --directory /절대경로/agent-firewall
 jq -c 'select(.event=="tool_call") | {tool, context_label}' audit.jsonl
 ```
 
+### Claude Code 훅 모드 (스킬과 내장 도구까지 덮기)
+
+MCP 서버뿐 아니라 스킬이 쓰는 내장 도구(Read, Bash, WebFetch 등)까지 덮으려면 훅으로 붙입니다. 프록시 없이 기존 MCP 설정을 그대로 둔 채 동작합니다([결정 기록 D26, D27](docs/05_결정기록.md)).
+
+1. `examples/claude-code-settings.json`의 `<레포 절대경로>`를 바꿔 Claude Code 설정(`~/.claude/settings.json` 또는 프로젝트의 `.claude/settings.json`)의 `hooks`에 넣습니다.
+2. 정책은 `examples/policies/claude-code.yaml`이 기본입니다. 비밀 파일을 읽은 뒤 외부로 보내는 명령(`curl`, `git push`, `WebFetch` 등)에 승인을 요구합니다.
+3. 감사 로그는 `audit-hooks.jsonl`, 세션 상태는 `~/.agent-firewall/sessions`에 쌓입니다.
+
 ### 격리 LLM API 키
 
 `firewall__extract`는 Anthropic API를 부릅니다. 방화벽만 쓰는 환경변수에 키를 넣으세요(Claude Code 자신의 인증에 영향을 주지 않게 하기 위해서입니다).
