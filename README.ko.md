@@ -99,26 +99,35 @@ agent-firewall은 **모델이 속는다고 가정하고**, 속더라도 피해�
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 테스트 166개
+uv run pytest            # 테스트 177개
 ```
 
-### 방법 A: Claude Code 훅 (스킬, 내장 도구, MCP 모두)
+### 방법 A: Claude Code 플러그인, 한 줄 설치 (스킬, 내장 도구, MCP 모두)
 
-주 사용 방식입니다. 기존 MCP 설정은 그대로 둡니다.
+주 사용 방식입니다. 기존 MCP 설정은 그대로 둡니다. PATH에 [uv](https://docs.astral.sh/uv/)가 있어야 합니다. Claude Code(2.1.275 이상) 안에서 아래 한 줄을 실행합니다.
 
-1. [`examples/claude-code-settings.json`](examples/claude-code-settings.json)의 `hooks` 부분을 `~/.claude/settings.json`(또는 프로젝트의 `.claude/settings.json`)에 넣고, `/ABS/PATH/TO/agent-firewall`을 클론한 경로로 바꿉니다.
-2. 방화벽 도구 서버를 등록합니다. `firewall__extract`, `firewall__show`, `firewall__reveal`을 제공합니다.
-   ```bash
-   claude mcp add agent-firewall-tools -- uv run --quiet --directory /ABS/PATH/TO/agent-firewall agent-firewall tools --config /ABS/PATH/TO/agent-firewall/examples/claude-code.yaml
-   ```
-3. Claude Code를 다시 시작합니다. 감사 로그는 `audit-hooks.jsonl`, 세션 상태는 `~/.agent-firewall/sessions`에 쌓입니다.
-4. 메시지를 한국어로 보려면 `examples/claude-code.yaml`의 `language`를 `ko`로 바꿉니다.
+```text
+/plugin install agent-firewall --marketplace 0206pdh/agent-firewall
+```
 
-기본 정책은 [`examples/policies/claude-code.yaml`](examples/policies/claude-code.yaml)입니다.
+이 한 줄로 훅과 방화벽 도구 서버(`firewall__extract`, `firewall__show`, `firewall__reveal`)가 함께 등록됩니다. 첫 도구 호출은 uv가 의존성을 설치하느라 조금 느릴 수 있습니다. 감사 로그는 `~/.agent-firewall/audit.jsonl`, 세션 상태는 `~/.agent-firewall/sessions`에 쌓입니다.
+
+정책을 바꾸려면 클론한 폴더에서 `uv run agent-firewall init`을 실행합니다. 기본 설정과 정책이 `~/.agent-firewall/`에 복사되고, 고친 내용은 다음 도구 호출부터 반영됩니다. 메시지를 한국어로 보려면 그 설정의 `language`를 `ko`로 바꿉니다.
+
+<details>
+<summary>플러그인 없이 직접 설정하기</summary>
+
+1. [`examples/claude-code-settings.json`](examples/claude-code-settings.json)의 `hooks` 부분을 `~/.claude/settings.json`에 넣고, `/ABS/PATH/TO/agent-firewall`을 클론한 경로로 바꿉니다.
+2. 도구 서버를 등록합니다: `claude mcp add agent-firewall-tools -- uv run --quiet --directory /ABS/PATH/TO/agent-firewall agent-firewall tools`
+
+</details>
+
+기본 정책([`src/agent_firewall/defaults/policy.yaml`](src/agent_firewall/defaults/policy.yaml))
 
 - 비밀 파일(`.env`, `*.pem`, `~/.ssh`, `~/.aws` 등)과 비신뢰 데이터(웹, `curl`/`gh` 출력, MCP 결과)는 핸들로 돌려줍니다.
 - 에이전트가 비공개 데이터를 실제로 본 뒤에는, 외부로 보내는 명령(`curl`, `wget`, `scp`, `git push`, `gh`, `WebFetch`, `Invoke-WebRequest` 등)에 승인이 필요합니다.
 - 로컬 작업(`ls`, `pytest`, `Edit` 등)은 검사하지 않습니다.
+- 폴더 전체 `Grep`은 비밀 파일을 빼고 검색하고, 그 파일은 `Read`로 읽으라고 안내합니다(읽으면 핸들이 됨).
 
 ### 방법 B: MCP 프록시 (모든 MCP 클라이언트)
 
