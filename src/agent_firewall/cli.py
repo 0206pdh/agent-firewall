@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import shutil
 import sys
 from typing import TYPE_CHECKING
@@ -58,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         print(tr(f"Config is valid: {config.path}", f"설정이 올바릅니다: {config.path}"), file=sys.stderr)
         return 0
 
+    import asyncio
+
     from agent_firewall.proxy import FirewallProxy
 
     asyncio.run(serve(FirewallProxy(config)))
@@ -98,6 +99,8 @@ def tools_main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 2
+    import asyncio
+
     from agent_firewall.proxy import FirewallProxy
 
     asyncio.run(serve(FirewallProxy(config, session_backed=True)))
