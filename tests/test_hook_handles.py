@@ -142,7 +142,8 @@ async def test_tools_server_extracts_from_hook_session(handle_session):
 
     state, store = state_of(s)
     assert store.get("$h2").data == {"port": 8080}
-    assert state.context.to_json() == TRUSTED_PUBLIC  # 제한된 스키마라 맥락 유지
+    # 제한된 스키마라 무결성은 유지, 비밀 파일의 값을 봤으므로 readers는 [user](D35)
+    assert state.context.to_json() == {"integrity": "trusted", "readers": ["user"]}
     seqs = [r["seq"] for r in s.events()]
     assert seqs == list(range(1, len(seqs) + 1))  # 훅과 도구 서버가 같은 순번을 이어 씀
 
