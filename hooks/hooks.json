@@ -1,9 +1,9 @@
 {
-  "description": "agent-firewall: labels every tool result, replaces secrets and untrusted content with handles, and checks outbound calls (shell egress, WebFetch, MCP writes) against the policy before they run. When a session ends, its state (which can hold secret file contents as handles) is deleted. The first call may take longer while uv installs dependencies.",
+  "description": "agent-firewall: labels every tool result, replaces secrets and untrusted content with handles, and checks outbound calls (shell egress, WebFetch, MCP writes) against the policy before they run. When a session ends, its state (which can hold secret file contents as handles) is deleted. Hooks run only for tools that read external data or secrets, write files, or can send data out (built-ins listed in the matcher and every MCP tool). The first call may take longer while uv installs dependencies.",
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": ".*",
+        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell|WebFetch|WebSearch|Grep|mcp__.*",
         "hooks": [
           {
             "type": "command",
@@ -15,7 +15,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": ".*",
+        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell|WebFetch|WebSearch|Grep|mcp__.*",
         "hooks": [
           {
             "type": "command",

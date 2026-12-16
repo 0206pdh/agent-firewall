@@ -54,3 +54,18 @@ def test_init_copies_defaults(tmp_path, monkeypatch, capsys):
     cli.main(["init"])
     assert target.read_text(encoding="utf-8") == "version: 1\n"  # 덮어쓰지 않음
     assert "kept" in capsys.readouterr().out
+
+
+def test_hook_matcher_covers_checked_and_labeled_tools():
+    """훅 대상 도구(D37): 라벨이나 검사에 쓰이는 도구는 모두 포함하고, 영향 없는 도구는 뺀다."""
+    import re
+
+    hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    matcher = re.compile(f"^(?:{hooks['hooks']['PreToolUse'][0]['matcher']})$")
+    for tool in ("Read", "Edit", "Write", "Bash", "PowerShell", "WebFetch", "WebSearch", "Grep", "mcp__mail__send_email", "mcp__plugin_x__firewall__extract"):
+        assert matcher.match(tool), tool
+    for tool in ("ToolSearch", "TodoWrite", "Glob", "Skill", "AskUserQuestion"):
+        assert not matcher.match(tool), tool
+    sinks = yaml.safe_load((bundled_config_path().parent / "policy.yaml").read_text(encoding="utf-8"))["sinks"]
+    for name in sinks:
+        assert matcher.match(name.removeprefix("builtin__")), f"정책에 있는 내장 도구는 훅 대상이어야 함: {name}"

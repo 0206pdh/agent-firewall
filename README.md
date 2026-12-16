@@ -193,7 +193,7 @@ Full threat model and design decisions (in Korean): [docs/](docs/).
 
 ## Status and roadmap
 
-Alpha. Built and tested on Windows 11 with Claude Code 2.1.346. Messages shown to the agent and the user are in English by default; set `language: ko` in the config for Korean.
+Alpha. Built and tested on Windows 11 with Claude Code 2.1.346. Each hook call currently costs about 0.7 to 1 second on Windows (mostly Python start-up; the decision itself takes about 35 ms), and hooks run only for tools that matter. A resident process to remove that cost is planned. Messages shown to the agent and the user are in English by default; set `language: ko` in the config for Korean.
 
 | Stage | | |
 |---|---|---|
