@@ -71,3 +71,10 @@ def test_hook_matcher_covers_checked_and_labeled_tools():
     sinks = yaml.safe_load((bundled_config_path().parent / "policy.yaml").read_text(encoding="utf-8"))["sinks"]
     for name in sinks:
         assert matcher.match(name.removeprefix("builtin__")), f"정책에 있는 내장 도구는 훅 대상이어야 함: {name}"
+
+
+def test_shell_scripts_are_lf():
+    """client.sh가 CRLF면 macOS/Linux의 sh가 실행하지 못하고, 훅이 실패하면 Claude Code는 검사 없이 진행합니다."""
+    attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert "*.sh text eol=lf" in attributes
+    assert b"\r" not in (ROOT / "hooks" / "client.sh").read_bytes()
