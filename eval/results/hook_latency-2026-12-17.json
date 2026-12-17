@@ -1,0 +1,66 @@
+{
+  "meta": {
+    "date": "2026-12-17T15:26+09:00",
+    "os": "Windows 11",
+    "python": "3.13.1",
+    "runs": 20
+  },
+  "results": {
+    "decision_in_process": {
+      "n": 60,
+      "median": 63.4,
+      "p95": 98.1,
+      "min": 35.9,
+      "max": 249.4
+    },
+    "python_startup": {
+      "n": 20,
+      "median": 148.7,
+      "p95": 181.9,
+      "min": 121.1,
+      "max": 263.4
+    },
+    "python_import_hooks": {
+      "n": 20,
+      "median": 452.4,
+      "p95": 483.6,
+      "min": 388.4,
+      "max": 494.5
+    },
+    "hook_python": {
+      "n": 20,
+      "median": 708.9,
+      "p95": 848.3,
+      "min": 579.6,
+      "max": 968.7
+    },
+    "hook_uv_run": {
+      "n": 20,
+      "median": 839.4,
+      "p95": 1021.7,
+      "min": 712.2,
+      "max": 1073.4
+    },
+    "hook_daemon_client": {
+      "n": 20,
+      "median": 217.9,
+      "p95": 272.1,
+      "min": 194.3,
+      "max": 275.5
+    },
+    "sh_startup": {
+      "n": 20,
+      "median": 50.4,
+      "p95": 60.6,
+      "min": 40.5,
+      "max": 83.0
+    },
+    "curl_startup": {
+      "n": 20,
+      "median": 33.2,
+      "p95": 42.6,
+      "min": 30.7,
+      "max": 49.7
+    }
+  }
+}
