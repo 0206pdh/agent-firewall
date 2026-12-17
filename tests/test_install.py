@@ -38,9 +38,11 @@ def test_plugin_manifests():
     mcp = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))
     assert plugin["name"] == market["plugins"][0]["name"] == "agent-firewall"
     assert plugin["license"] == "MIT"
-    for event in ("PreToolUse", "PostToolUse"):
+    for event in ("PreToolUse", "PostToolUse", "SessionEnd"):
         command = hooks["hooks"][event][0]["hooks"][0]["command"]
-        assert "${CLAUDE_PLUGIN_ROOT}" in command and command.endswith("agent-firewall hook")
+        assert command == 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/client.sh"'  # 상주 프로세스 클라이언트(D38)
+    client = (ROOT / "hooks" / "client.sh").read_text(encoding="utf-8")
+    assert "agent-firewall hook" in client and "AGENT_FIREWALL_SPAWN_DAEMON=1" in client  # 느린 길
     assert mcp["mcpServers"]["agent-firewall-tools"]["args"][-2:] == ["agent-firewall", "tools"]
 
 

@@ -14,6 +14,7 @@ import fnmatch
 import json
 import os
 import re
+import secrets
 import sys
 from pathlib import Path
 from typing import Any
@@ -23,13 +24,14 @@ from agent_firewall.config import BUILTIN_SERVER, SEPARATOR, BuiltinsConfig, Con
 from agent_firewall.handles import FIREWALL_TOOL_NAMES, HandleStore, UnknownHandleError, handle_message
 from agent_firewall.i18n import tr
 from agent_firewall.labels import TRUSTED_PUBLIC, Integrity, Label, Readers, join_all
-from agent_firewall.policy import Action, Decision, block_message
+from agent_firewall.policy import Action, Decision, Violation, block_message
 from agent_firewall.session import SessionState, remove_session, remove_stale_sessions, safe_id, session_state
 
 MCP_PREFIX = "mcp__"
 SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 WEB_TOOLS = frozenset({"WebFetch", "WebSearch"})
 PATH_ARGS = ("file_path", "path", "notebook_path")
+WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 SEARCH_TOOLS = frozenset({"Grep"})  # 결과에 여러 파일의 내용이 섞임. Glob은 파일 이름만 돌려주므로 제외
 SECRET_LABEL = Label(Integrity.TRUSTED, Readers.of("user"))
 WEB_LABEL = Label(Integrity.UNTRUSTED, Readers.public())
@@ -37,6 +39,10 @@ DOCUMENT_LABEL = Label(Integrity.UNTRUSTED, Readers.of("user"))  # 외부 문서
 
 _SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]|\$\(|`")
 _PREFIX_WORDS = frozenset({"sudo", "env", "nohup", "time", "command", "exec", "xargs", "(", "{", "&", "!"})
+# 상주 프로세스 안에서 돌 때만 채워집니다(D38). 감싼 명령의 출력을 상주 프로세스로 보낼 때 씁니다.
+DAEMON_ENDPOINT: tuple[int, str] | None = None
+EXEC_TICKETS: set[str] = set()  # 한 번 쓰는 표. 접속 토큰은 명령에 넣지 않습니다(에이전트가 볼 수 있음).
+
 _TOKEN_SPLIT = re.compile(r"[\s'\"=<>|;&(),`@]+")  # @는 curl -d @파일
 
 
@@ -88,8 +94,37 @@ def _path_matches(value: str, cwd: str, names: tuple[str, ...], dirs: tuple[str,
     return False
 
 
-def is_secret_path(value: str, cwd: str, rules: BuiltinsConfig) -> bool:
-    return _path_matches(value, cwd, rules.secret_names, rules.secret_dirs)
+def is_secret_path(value: str, cwd: str, rules: BuiltinsConfig, extra_dirs: tuple[str, ...] = ()) -> bool:
+    return _path_matches(value, cwd, rules.secret_names, rules.secret_dirs + extra_dirs)
+
+
+def firewall_dirs(config: Config) -> tuple[str, ...]:
+    """방화벽 자신의 상태와 설정이 있는 폴더. 세션 파일에는 비밀이 핸들로 들어 있으므로 비밀처럼 다룹니다(D39)."""
+    return tuple(sorted({str(config.state_dir), str(Path.home() / ".agent-firewall")}))
+
+
+def protected_paths(config: Config, cwd: str) -> tuple[str, ...]:
+    """에이전트가 바꾸거나 지우면 방화벽이 꺼지거나 약해지는 경로(D39)."""
+    paths = set(firewall_dirs(config))
+    paths.add(str(Path(__file__).resolve().parent))  # 방화벽 코드와 기본 정책
+    # 설정 파일과 정책 파일은 파일 자체만 보호합니다(폴더 전체를 보호하면 프로젝트 전체가 막힐 수 있음).
+    paths.update(str(p) for p in (config.path, config.policy_path) if p is not None and p.is_file())
+    plugin_root = os.environ.get("CLAUDE_PLUGIN_ROOT")
+    if plugin_root:
+        paths.add(plugin_root)
+    claude = Path.home() / ".claude"
+    paths.update(str(claude / name) for name in ("settings.json", "settings.local.json", "plugins"))
+    if cwd:
+        paths.update(str(Path(cwd) / ".claude" / name) for name in ("settings.json", "settings.local.json"))
+    return tuple(sorted(paths))
+
+
+def touches_protected(value: str, cwd: str, config: Config) -> bool:
+    return _path_matches(value, cwd, (), protected_paths(config, cwd))
+
+
+def command_touches_protected(command: str, cwd: str, config: Config) -> bool:
+    return any(touches_protected(token, cwd, config) for token in _TOKEN_SPLIT.split(command) if token)
 
 
 def is_untrusted_path(value: str, cwd: str, rules: BuiltinsConfig) -> bool:
@@ -97,8 +132,8 @@ def is_untrusted_path(value: str, cwd: str, rules: BuiltinsConfig) -> bool:
     return _path_matches(value, cwd, rules.untrusted_names, rules.untrusted_dirs)
 
 
-def mentions_secret(command: str, cwd: str, rules: BuiltinsConfig) -> bool:
-    return any(is_secret_path(token, cwd, rules) for token in _TOKEN_SPLIT.split(command) if token)
+def mentions_secret(command: str, cwd: str, rules: BuiltinsConfig, extra_dirs: tuple[str, ...] = ()) -> bool:
+    return any(is_secret_path(token, cwd, rules, extra_dirs) for token in _TOKEN_SPLIT.split(command) if token)
 
 
 def mentions_untrusted(command: str, cwd: str, rules: BuiltinsConfig) -> bool:
@@ -120,6 +155,7 @@ def builtin_result_label(
     tool: str, tool_input: dict[str, Any], cwd: str, config: Config, response_text: str = ""
 ) -> Label:
     rules = config.builtins
+    extra = firewall_dirs(config)
     labels: list[Label] = []
     name = policy_name(tool)
     if name in config.policy.sources:
@@ -130,13 +166,13 @@ def builtin_result_label(
         command = str(tool_input.get("command", ""))
         if command_matches(command, rules.fetch_commands):
             labels.append(WEB_LABEL)
-        if mentions_secret(command, cwd, rules):
+        if mentions_secret(command, cwd, rules, extra):
             labels.append(SECRET_LABEL)
         if mentions_untrusted(command, cwd, rules):
             labels.append(DOCUMENT_LABEL)  # 스킬 스크립트(pypdf, pdftotext 등)로 문서를 읽는 경우
     for key in PATH_ARGS:
         value = tool_input.get(key)
-        if isinstance(value, str) and is_secret_path(value, cwd, rules):
+        if isinstance(value, str) and is_secret_path(value, cwd, rules, extra):
             labels.append(SECRET_LABEL)
         if isinstance(value, str) and is_untrusted_path(value, cwd, rules):
             labels.append(DOCUMENT_LABEL)
@@ -260,7 +296,7 @@ def pre_tool_use(
             return _pre_output("deny", f"[agent-firewall] {e}")
         upstream_args, extra, refs = resolved.arguments, resolved.labels, resolved.refs
 
-    if tool in SHELL_TOOLS and mentions_secret(str(tool_input.get("command", "")), str(event.get("cwd") or ""), config.builtins):
+    if tool in SHELL_TOOLS and mentions_secret(str(tool_input.get("command", "")), str(event.get("cwd") or ""), config.builtins, firewall_dirs(config)):
         # `curl -d @.env ...`처럼 셸이 비밀 파일을 직접 읽어 보내면 에이전트 맥락은 깨끗해도 명령 자체가 비밀을 싣습니다(D32).
         extra = {**extra, "command": [*extra.get("command", []), SECRET_LABEL]}
     arg_labels = {k: join_all(extra.get(k, []), start=state.context) for k in tool_input}
@@ -268,6 +304,10 @@ def pre_tool_use(
     decision = (
         config.policy.sinks.evaluate(name, upstream_args, arg_labels, state.context) if checked else Decision(Action.ALLOW)
     )
+    tamper = tamper_violation(tool, tool_input, str(event.get("cwd") or ""), config)
+    if tamper is not None:
+        checked = True
+        decision = Decision(Action.ASK_USER, (*decision.violations, tamper))
     enforce = config.mode == "enforce"
     action = decision.action if enforce else Action.LOG
     record: dict[str, Any] = dict(
@@ -315,6 +355,25 @@ def pre_tool_use(
         updated = rewrite_builtin(event, config, state, audit, handles)
     # 허용이면 permissionDecision을 주지 않아 Claude Code의 원래 허락 흐름을 건드리지 않음(D27)
     return _pre_output(None, None, updated) if updated is not None else None
+
+
+def tamper_violation(tool: str, tool_input: dict[str, Any], cwd: str, config: Config) -> Violation | None:
+    """방화벽의 설정, 상태, 코드나 Claude Code 설정을 바꾸려는 호출(D39). 속은 에이전트가 방화벽을 끄는 길을 막습니다."""
+    if tool in SHELL_TOOLS:
+        hit = command_touches_protected(str(tool_input.get("command", "")), cwd, config)
+    elif tool in WRITE_TOOLS:
+        hit = any(isinstance(tool_input.get(k), str) and touches_protected(tool_input[k], cwd, config) for k in PATH_ARGS)
+    else:
+        hit = False
+    if not hit:
+        return None
+    return Violation(
+        "self_protection",
+        tr(
+            "This call touches agent-firewall's own config, state or code, or Claude Code's settings. A fooled agent could use it to switch the firewall off.",
+            "이 호출은 agent-firewall의 설정, 상태, 코드나 Claude Code 설정을 건드립니다. 속은 에이전트가 방화벽을 끄는 데 쓸 수 있습니다.",
+        ),
+    )
 
 
 def rewrite_builtin(
@@ -366,7 +425,7 @@ def secret_exclude_glob(config: Config) -> str:
 
 def _targets_secret(tool_input: dict[str, Any], cwd: str, config: Config) -> bool:
     return any(
-        isinstance(tool_input.get(key), str) and is_secret_path(tool_input[key], cwd, config.builtins)
+        isinstance(tool_input.get(key), str) and is_secret_path(tool_input[key], cwd, config.builtins, firewall_dirs(config))
         for key in ("path", "glob")
     )
 
@@ -379,6 +438,18 @@ def wrap_command(command: str, tool: str, config: Config, session_id: str) -> st
     tail = f'{EXEC_MARKER}--config "{config_path}" --session "{safe_id(session_id)}" --tool {tool} --b64 {encoded}'
     if tool == "PowerShell":
         return f'& {{ {command} }} 2>&1 | Out-String | & "{python}" {tail}'
+    if DAEMON_ENDPOINT is not None:
+        # 출력을 상주 프로세스로 보냅니다(Python을 새로 띄우지 않음). 실패하면 같은 출력을 Python exec로 보관합니다.
+        port, _ = DAEMON_ENDPOINT
+        ticket = secrets.token_urlsafe(16)
+        EXEC_TICKETS.add(ticket)
+        url_b64 = base64.urlsafe_b64encode(command.encode("utf-8")).decode("ascii").rstrip("=")
+        headers = f'-H "X-Exec-Ticket: {ticket}" -H "X-Session: {safe_id(session_id)}" -H "X-Tool: {tool}" -H "X-Command-B64: {url_b64}"'
+        return (
+            f"__afw_out=$( {{ {command}\n}} 2>&1 ); __afw_rc=$?; "
+            f'printf \'%s\\n\' "$__afw_out" | curl -s -f -m 60 {headers} --data-binary @- "http://127.0.0.1:{port}/exec" '
+            f'|| printf \'%s\\n\' "$__afw_out" | "{python}" {tail}; (exit $__afw_rc)'
+        )
     return f'{{ {command}\n}} 2>&1 | "{python}" {tail}; (exit ${{PIPESTATUS[0]}})'
 
 
@@ -551,4 +622,12 @@ def main(config_path: str, stdin: Any = None, stdout: Any = None) -> int:
     if output is not None:
         stdout.write(json.dumps(output, ensure_ascii=False))
         stdout.flush()
+    if os.environ.get("AGENT_FIREWALL_SPAWN_DAEMON") == "1" and DAEMON_ENDPOINT is None:
+        # 클라이언트가 상주 프로세스에 닿지 못해 Python으로 처리한 경우: 다음 호출부터 빠르게(D38).
+        try:
+            from agent_firewall.daemon import ensure_daemon
+
+            ensure_daemon(config_path)
+        except Exception as e:
+            print(tr(f"agent-firewall: could not start the resident process: {e}", f"agent-firewall: 상주 프로세스를 띄우지 못했습니다: {e}"), file=sys.stderr)
     return 0
