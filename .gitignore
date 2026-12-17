@@ -10,5 +10,3 @@ wheels/
 .venv
 audit*.jsonl
 
-# 개인 공부 노트(깃허브에 올리지 않음)
-docs/07_공부노트.md
