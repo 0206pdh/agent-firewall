@@ -134,6 +134,7 @@ The default policy ([`src/agent_firewall/defaults/policy.yaml`](src/agent_firewa
 - Egress (`curl`, `wget`, `scp`, `git push`, `gh`, `WebFetch`, `Invoke-WebRequest`, ...) requires approval once the agent has actually seen private data.
 - Local work (`ls`, `pytest`, `Edit`, ...) is not checked.
 - Folder-wide `Grep` skips secret files and tells the agent to `Read` them instead (so they become handles).
+- Self-protection: changing the firewall's own config, state or code, or Claude Code's settings, needs your approval, so a fooled agent cannot switch the firewall off.
 
 ### Option B: MCP proxy (any MCP client)
 
@@ -193,7 +194,7 @@ Full threat model and design decisions (in Korean): [docs/](docs/).
 
 ## Status and roadmap
 
-Alpha. Built and tested on Windows 11 with Claude Code 2.1.346. Each hook call currently costs about 0.7 to 1 second on Windows (mostly Python start-up; the decision itself takes about 35 ms), and hooks run only for tools that matter. A resident process to remove that cost is planned. Messages shown to the agent and the user are in English by default; set `language: ko` in the config for Korean.
+Alpha. Built and tested on Windows 11 with Claude Code 2.1.346. A resident process on 127.0.0.1 answers hook calls in about 0.3 to 0.5 seconds on Windows (the decision itself takes about 25 ms; the rest is starting `sh` and `curl`), and hooks run only for tools that matter. Messages shown to the agent and the user are in English by default; set `language: ko` in the config for Korean.
 
 | Stage | | |
 |---|---|---|

@@ -81,7 +81,7 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 
 0. 4단계 다음 작업(로드맵 4장, 설계 7절, 진행 기록 4단계 3~4절)
    - a. (완료, D35) 기밀성 구멍 수정. (완료, D34) 실제 pdf 스킬 점검과 외부 문서 규칙
-   - b. (완료, D31, D37) 플러그인 한 줄 설치, 아이콘, 훅 대상 좁히기. 남은 것: 저장소 공개 후 GitHub 마켓플레이스 설치 확인, 상주 프로세스로 훅 지연 없애기(D37)
+   - b. (완료, D31, D37, D38, D39) 플러그인 한 줄 설치, 아이콘, 훅 대상 좁히기, 상주 프로세스(`daemon.py`, `hooks/client.sh`), 자기 보호. 남은 것: 저장소 공개 후 GitHub 마켓플레이스 설치 확인. 상주 프로세스를 고칠 때는 `~/.agent-firewall/daemon.json`의 pid를 끄고 다시 시험할 것
    - c. (완료, D36) 서브에이전트 확인, 세션 끝나면 상태 파일 정리. 남은 것: 스킬과 훅 파일 해시 고정(4g)
    - d. 사용성: 외부 명령 출력이 전부 핸들이 되는 비용(진행 기록 4단계 5절) 줄이기 검토
    - 훅 코드는 `src/agent_firewall/hooks.py`(사건 처리), `session.py`(세션 파일). 테스트는 `tests/test_hooks.py`, `tests/test_hook_handles.py`(Claude Code 없이 사건 JSON을 직접 넣음). 실제 Claude Code 확인 방법은 진행 기록 4단계 4~5절

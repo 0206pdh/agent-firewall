@@ -31,7 +31,7 @@ async def serve(proxy: FirewallProxy) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    commands = {"hook": hook_main, "exec": exec_main, "tools": tools_main, "init": init_main}
+    commands = {"hook": hook_main, "exec": exec_main, "tools": tools_main, "init": init_main, "daemon": daemon_main}
     if argv[:1] and argv[0] in commands:
         return commands[argv[0]](argv[1:])
 
@@ -122,6 +122,18 @@ def init_main(argv: list[str]) -> int:
         shutil.copyfile(source / name, target)
         print(tr(f"wrote: {target}", f"만듦: {target}"))
     print(tr("Edit these files to change the policy. The hook picks them up on the next tool call.", "이 파일을 고치면 다음 도구 호출부터 반영됩니다."))
+    return 0
+
+
+def daemon_main(argv: list[str]) -> int:
+    """상주 프로세스(D38). 보통은 훅이 필요할 때 스스로 띄웁니다."""
+    parser = argparse.ArgumentParser(prog="agent-firewall daemon", description="resident hook server on 127.0.0.1 (started automatically by the hook client)")
+    _config_arg(parser)
+    parser.add_argument("--idle", type=float, default=1800, help="seconds without requests before exiting")
+    args = parser.parse_args(argv)
+    from agent_firewall.daemon import serve
+
+    serve(resolve_config_path(args.config), idle_seconds=args.idle)
     return 0
 
 

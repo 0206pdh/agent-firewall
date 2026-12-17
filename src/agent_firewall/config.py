@@ -121,6 +121,7 @@ class Config:
     builtins: BuiltinsConfig = field(default_factory=BuiltinsConfig)
     state_dir: Path = field(default_factory=lambda: Path.home() / ".agent-firewall" / "sessions")
     language: str = "en"  # 사용자와 에이전트에게 보이는 메시지 언어(D30)
+    policy_path: Path | None = None  # 정책을 별도 파일로 둔 경우(자기 보호 대상, D39)
 
 
 CONFIG_ENV = "AGENT_FIREWALL_CONFIG"
@@ -177,6 +178,7 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
     audit = _parse_audit(root["audit"], base_dir)
 
     policy_data = root.get("policy", {})
+    policy_path: Path | None = None
     if isinstance(policy_data, str):
         policy_path = _resolve(policy_data, base_dir)
         policy_data = _load_yaml(policy_path)
@@ -193,6 +195,7 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
         builtins=_parse_builtins(root.get("builtins")),
         state_dir=_parse_state_dir(root.get("state"), base_dir),
         language=language,
+        policy_path=policy_path,
     )
 
 
