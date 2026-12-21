@@ -132,7 +132,7 @@ To change the policy, run `uv run agent-firewall init` in a clone. It copies the
 
 The default policy ([`src/agent_firewall/defaults/policy.yaml`](src/agent_firewall/defaults/policy.yaml)):
 
-- Secret files (`.env`, `*.pem`, `~/.ssh`, `~/.aws`, ...) and untrusted data (web, `curl`/`gh` output, MCP results, external documents such as PDFs, Office files and `~/Downloads`) come back as handles. This covers skills too: when a skill extracts a PDF with `pypdf` or `pdftotext`, the text becomes a handle.
+- Secret files (`.env`, `*.pem`, `~/.ssh`, `~/.aws`, ...) and untrusted data (web, `curl`/`gh` output, MCP results, external documents such as PDFs, Office files and `~/Downloads`) come back as handles. This covers skills too: when a skill extracts a PDF with `pypdf` or `pdftotext`, the text becomes a handle. Output that is just a number or `true`/`false` (an HTTP status code, a page count) is shown directly, since it cannot carry instructions.
 - Egress (`curl`, `wget`, `scp`, `git push`, `gh`, `WebFetch`, `Invoke-WebRequest`, ...) requires approval once the agent has actually seen private data.
 - Local work (`ls`, `pytest`, `Edit`, ...) is not checked.
 - Folder-wide `Grep` skips secret files and tells the agent to `Read` them instead (so they become handles).
@@ -197,7 +197,7 @@ Full threat model and design decisions (in Korean): [docs/](docs/).
 
 ## Status and roadmap
 
-Alpha. Built and tested on Windows 11 with Claude Code 2.1.346. A resident process on 127.0.0.1 answers hook calls in about 0.3 to 0.5 seconds on Windows (the decision itself takes about 25 ms; the rest is starting `sh` and `curl`), and hooks run only for tools that matter. Messages shown to the agent and the user are in English by default; set `language: ko` in the config for Korean.
+Alpha. Built and tested on Windows 11 with Claude Code 2.1.346 and 2.1.353. A resident process on 127.0.0.1 answers hook calls in about 0.1 to 0.3 seconds on Windows (median 93 to 218 ms depending on the machine; the decision itself takes 16 to 63 ms, the rest is starting `sh` and `curl`), and hooks run only for tools that matter. Messages shown to the agent and the user are in English by default; set `language: ko` in the config for Korean.
 
 | Stage | | |
 |---|---|---|

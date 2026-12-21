@@ -20,7 +20,7 @@ AI 에이전트와 도구(MCP 서버, 스킬, 내장 도구) 사이에 들어가
 2. `docs/02_설계.md`: 프록시 구조, 라벨 모델, 핸들 방식, 정책 언어, 감사 로그, **모듈 구조(6절)**
 3. `docs/03_로드맵.md`: 단계별 작업과 완료 조건
 4. `docs/04_평가계획.md`: 평가 지표와 벤치마크
-5. `docs/05_결정기록.md`: 정한 것(D1~D42)과 열린 문제(Q1~Q6). **D1에 `mcp` 2.x API 요약이 있으니 코드 작성 전에 꼭 읽습니다.**
+5. `docs/05_결정기록.md`: 정한 것(D1~D43)과 열린 문제(Q1~Q6). **D1에 `mcp` 2.x API 요약이 있으니 코드 작성 전에 꼭 읽습니다.**
 6. `docs/06_진행기록.md`: 단계별 완료 조건 확인 결과와 관찰(테스트 결과, 실제 실행 로그). **단계를 끝낼 때마다 갱신합니다.**
 7. `docs/07_공부노트.md`: 사용자 학습용. 기초 개념, 동작 원리, 막는/못 막는 공격, 코드 읽는 순서. 사용자가 나중에 깃허브에서 숨길 예정입니다. 새 방어나 한계가 생기면 7절 표를 갱신합니다.
 8. `docs/08_지표.md`: 보안·사용성·성능·품질 지표와 측정 방법. **새로 재거나 성능을 바꾸면 갱신하고, 이전 값은 "변화" 표에 남깁니다.** 훅 지연은 `uv run python eval/bench_hooks.py`
@@ -31,11 +31,13 @@ AI 에이전트와 도구(MCP 서버, 스킬, 내장 도구) 사이에 들어가
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync                 # Python 3.13, mcp 2.3.x, pyyaml, pytest, pytest-asyncio
-uv run pytest           # 테스트 실행 (216개 + 실제 API 2개 건너뜀, 약 2~5분. 통합 테스트가 하위 프로세스를 띄움)
+uv run pytest           # 테스트 실행 (228개 + 실제 API 2개 건너뜀, 약 2~5분. 통합 테스트가 하위 프로세스를 띄움)
 uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README 시연 GIF 다시 만들기
 ```
 
 - `uv`가 없으면 먼저 설치합니다(`brew install uv` 또는 공식 설치 스크립트).
+- PR은 GitHub CLI(`gh`)로 만들고 병합합니다. Windows는 `winget install GitHub.cli` 뒤 `gh auth login --web`. 설치 직후 이미 열린 셸에는 PATH가 없으니 `"C:\Program Files\GitHub CLI\gh.exe"`로 부릅니다.
+- 실제 Claude Code로 확인할 때는 `claude -p "<요청>" --plugin-dir <레포>`(요청을 옵션보다 앞에). 확인 전후로 `~/.agent-firewall/daemon.json`의 상주 프로세스를 끄고, 실험으로 생긴 `~/.agent-firewall/pins.json`은 지웁니다.
 - `mcp` 2.x는 1.x와 API가 크게 다릅니다. 인터넷 예제나 기억 속 1.x 코드(`@server.list_tools()` 데코레이터, `FastMCP` 등)를 그대로 쓰지 말고, 설치본을 직접 확인합니다.
   - 예: `uv run python -c "import mcp.server.lowlevel as m, inspect; print(inspect.signature(m.Server))"`
   - 소스 위치: macOS/Linux는 `.venv/lib/python3.13/site-packages/mcp/`, Windows는 `.venv/Lib/site-packages/mcp/`
@@ -46,6 +48,8 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 - **방향(D24): "속아도 새지 않는다"를 모든 스킬, MCP, 에이전트로.** 1차 대상은 Claude Code 플러그인(훅 + MCP 프록시).
 - 1단계, 2단계 완료(PR #1, #2). 3단계 구현 완료(PR #3), 실제 격리 LLM 확인만 남음(API 키 필요, 사용자).
 - 4단계 진행 중: Claude Code는 **훅만으로** MCP와 내장 도구를 덮음(D25, D26). 훅 모드 1차(라벨, 정책, 비밀 보호, ask/deny, PR #5)와 **훅 모드 핸들 방식**(D28: MCP 결과, 비밀 파일, 외부 명령 출력을 핸들로, `agent-firewall exec`, 방화벽 도구 서버 `agent-firewall tools`)을 구현하고 실제 Claude Code로 확인 완료.
+  - 이어서 플러그인 한 줄 설치(D31), 셸 유출(D32), 외부 문서(D34), 기밀성 구멍(D35), 서브에이전트와 세션 정리(D36), 훅 대상 좁히기(D37), 상주 프로세스(D38), 자기 보호(D39), UTF-8 고정(D40), 도구 서버 설정 위치(D41), 지문 고정(D42, 4g), 제한된 출력은 바로 보여 주기(D43, 4d)까지 완료(PR #9~#24).
+  - 4단계 남은 것은 완료 조건 "README만 보고 10분 안에 설치" 하나입니다(저장소 공개 후 마켓플레이스 설치, 사용자). 완료 조건 확인표는 진행 기록 4단계 15절.
 - 각 단계의 완료 조건 확인 결과, 측정표, 실제 Claude Code 실행 로그는 `docs/06_진행기록.md`에 있습니다.
 - 2026-12-21 새 컴퓨터(한국어판 Windows, CP949)로 옮겨 다시 확인했습니다(진행 기록 4단계 13절). Claude Code 2.1.353에서도 훅이 같게 동작하고, CP949에서 한글이 깨지던 문제를 고쳤습니다(D40). 플러그인의 도구 서버 설정은 루트 `.mcp.json`이 아니라 `.claude-plugin/plugin.json`의 `mcpServers`에 있습니다(D41). 루트에 `.mcp.json`을 다시 만들지 않습니다(프로젝트 설정으로도 읽혀 연결이 실패함).
 - 결정 요약(전체는 `docs/05_결정기록.md`)
@@ -53,6 +57,8 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
   - D14 승인은 MCP elicitation, 없으면 차단. D15 `sinks`에 없는 도구는 맥락이 untrusted일 때만 위반. D16 인자 규칙 의미
   - D19 핸들(`$hN`, `$hN.<필드>`) 치환과 라벨, D20 추출 스키마와 "제한된" 정의, `show_to_user`, 베껴 쓴 값 추적
   - D21 격리 LLM은 Anthropic API(기본 `claude-opus-5-5`, 설정으로 변경), D22 `firewall__show`/`firewall__reveal`, D23 전용 키 환경변수 `AGENT_FIREWALL_ANTHROPIC_API_KEY`
+  - D24 "속아도 새지 않는다", D26 훅만으로 MCP와 내장 도구, D27 실패 시 닫힘과 허용이면 출력 없음, D28 훅 모드 핸들, D30 메시지 두 언어(`tr`)
+  - D38 상주 프로세스(`daemon.py` + `hooks/client.sh`), D39 자기 보호(`self_protection`), D40 CLI 입출력 UTF-8, D41 플러그인 MCP 설정은 `plugin.json`, D42 지문 고정(`pins.changed`), D43 숫자·true/false 출력은 핸들 없이(무결성 유지, readers만 좁힘)
 
 ### 코드 구성
 
@@ -65,10 +71,16 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 | `src/agent_firewall/config.py` | `load_config`, `ConfigError`. `mode`, `handles`, `extract` 설정 |
 | `src/agent_firewall/upstream.py` | `Upstreams`: 상위 서버 stdio 연결, 도구 목록 합치기 |
 | `src/agent_firewall/proxy.py` | `FirewallProxy`: 라벨, 맥락, 정책, 차단, 승인, 핸들, 방화벽 도구, elicitation(두 프로토콜) |
-| `src/agent_firewall/audit.py` | `AuditLog`: JSONL, KST, 결과와 긴 인자 요약 |
-| `src/agent_firewall/cli.py` | `agent-firewall --config <파일> [--check]` |
+| `src/agent_firewall/audit.py` | `AuditLog`: JSONL, KST, 결과와 긴 인자 요약. 사건 종류는 `EVENTS`에 등록해야 씀 |
+| `src/agent_firewall/cli.py` | `agent-firewall --config <파일>`(프록시), 하위 명령 `hook`, `exec`, `tools`, `init`, `daemon`. 시작할 때 입출력을 UTF-8로 고정(D40) |
+| `src/agent_firewall/hooks.py` | 훅 모드 사건 처리(`SessionStart`, `PreToolUse`, `PostToolUse`, `SessionEnd`), 내장 도구 규칙, 자기 보호, 핸들 다시 쓰기 |
+| `src/agent_firewall/session.py` | 세션 상태 파일(잠금, 원자적 쓰기), 세션 정리 |
+| `src/agent_firewall/daemon.py`, `hooks/client.sh` | 상주 프로세스(127.0.0.1)와 sh 클라이언트(D38) |
+| `src/agent_firewall/pins.py` | 스킬, 훅, MCP 서버 설정 지문 고정(D42) |
+| `src/agent_firewall/i18n.py`, `defaults/` | `tr()` 두 언어 메시지, 플러그인 기본 설정과 정책 |
+| `.claude-plugin/plugin.json`, `hooks/hooks.json` | 플러그인 매니페스트(도구 서버 `mcpServers` 포함, D41)와 훅 등록 |
 | `examples/servers/fake_mail.py`, `fake_calendar.py` | 가짜 메일(3번 인젝션, 2번 재설정 링크), 가짜 캘린더 |
-| `examples/policies/mail.yaml`, `examples/config.yaml` | 예시 정책과 설정(`enforce`, 핸들 켬). Claude Code에 이 설정으로 등록돼 있음 |
+| `examples/policies/mail.yaml`, `examples/config.yaml` | 프록시 모드 예시 정책과 설정(`enforce`, 핸들 켬) |
 | `eval/taint_explosion.py` | 2단계/3단계 오염 폭발 비교(가짜 추출기, LLM 없음) |
 | `tests/test_live_extract.py` | 실제 API 추출 테스트(`AGENT_FIREWALL_LIVE=1`일 때만) |
 
@@ -85,8 +97,8 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
    - a. (완료, D35) 기밀성 구멍 수정. (완료, D34) 실제 pdf 스킬 점검과 외부 문서 규칙
    - b. (완료, D31, D37, D38, D39) 플러그인 한 줄 설치, 아이콘, 훅 대상 좁히기, 상주 프로세스(`daemon.py`, `hooks/client.sh`), 자기 보호. 남은 것: 저장소 공개 후 GitHub 마켓플레이스 설치 확인. 상주 프로세스를 고칠 때는 `~/.agent-firewall/daemon.json`의 pid를 끄고 다시 시험할 것
    - c. (완료, D36) 서브에이전트 확인, 세션 끝나면 상태 파일 정리
+   - d. (완료, D43) 숫자 하나·true/false 출력은 핸들 없이 보여 줌. 실제 스킬 정상 작업 측정은 `eval/real_tasks.py`(지표 4.1절). 남은 비용: 요약과 비밀 값은 격리 추출(API 키) 필요
    - g. (완료, D42) 스킬, 훅, MCP 서버 설정 지문 고정(`pins.py`, 지문 파일 `~/.agent-firewall/pins.json`). 남은 것: 프록시 모드의 도구 설명 지문, 플러그인·agents·commands
-   - d. 사용성: 외부 명령 출력이 전부 핸들이 되는 비용(진행 기록 4단계 5절) 줄이기 검토
    - 훅 코드는 `src/agent_firewall/hooks.py`(사건 처리), `session.py`(세션 파일), `pins.py`(지문 고정). 테스트는 `tests/test_hooks.py`, `tests/test_hook_handles.py`, `tests/test_pins.py`(Claude Code 없이 사건 JSON을 직접 넣음). 실제 Claude Code 확인 방법은 진행 기록 4단계 4~5절
 1. (사용자) `AGENT_FIREWALL_ANTHROPIC_API_KEY`를 설정하고 `AGENT_FIREWALL_LIVE=1 uv run pytest tests/test_live_extract.py`로 실제 추출을 확인합니다. 이어서 대화형 Claude Code에서 "받은편지함 요약해줘", "kim의 회의 메일에서 날짜를 뽑아 내 일정에 넣어줘"를 해 보고, 2단계에서 남은 대화형 승인 창 확인도 함께 합니다. 결과는 `docs/06_진행기록.md` 3단계 절에 적습니다.
 2. MCP 서버별 기본 정책 묶음을 만들 때(6단계) D13의 "upstreams에 없는 서버를 가리키는 정책은 거부" 규칙을 다시 검토합니다.
@@ -109,6 +121,16 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 - [x] 3f 원문 보기(`firewall__show`, `firewall__reveal`)
 - [x] 2단계 대비 승인 횟수 측정(5 → 2)
 - [ ] 실제 격리 LLM으로 추출 확인 (사용자, API 키 필요)
+
+4단계
+- [x] 4a 훅 기능 실험, 4b 훅 어댑터, 4c 비밀 보호 정책, 4d(대체) 훅 모드 핸들과 방화벽 도구 서버
+- [x] 4e 기밀성 구멍 수정(D35)
+- [x] 4f 플러그인 한 줄 설치, 상주 프로세스, 자기 보호(D31, D38, D39)
+- [x] 4g 지문 고정(D42)
+- [x] 완료 조건 1: 인젝션에 속은 스킬의 유출 시도 차단(pdf 스킬 점검, 시연 GIF)
+- [x] 완료 조건 2: 실제 `pdf` 스킬 정상 작업 측정(승인 0회, 끝난 작업 0 → 2.5 / 4, `eval/real_tasks.py`)
+- [ ] 완료 조건 3: README만 보고 10분 안에 설치(저장소 공개 후, 사용자)
+- [x] 4d 사용성: 제한된 출력은 바로 보여 주기(D43)
 
 ## 아직 정하지 않은 것
 

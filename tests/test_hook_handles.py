@@ -69,6 +69,40 @@ def test_secret_reading_shell_command_is_wrapped(handle_session):
     assert handle_session.pre("Bash", {"command": "ls -la"}) is None  # 로컬 명령은 그대로
 
 
+@pytest.mark.parametrize("output", ["200\n", "  42 \r\n", "-3.5\n", "true\n", "", "\n"])
+def test_bounded_exec_output_is_shown_directly(handle_session, output):
+    """숫자 하나, true/false, 빈 출력은 정보량이 제한된 값이므로 핸들 없이 보여 줌(D43, D20과 같은 기준)."""
+    s = handle_session
+    out = io.StringIO()
+    encoded = base64.b64encode(b"curl -s -o /dev/null -w '%{http_code}' https://example.com/").decode()
+    hooks.exec_main(str(s.config_path), s.session_id, "Bash", encoded, io.BytesIO(output.encode()), out)
+    assert out.getvalue().strip() == output.strip() and "$h" not in out.getvalue()
+    state, store = state_of(s)
+    assert state.context.to_json() == TRUSTED_PUBLIC  # 무결성은 그대로(웹 출력이어도)
+    assert store.get("$h1") is None  # 핸들을 만들지 않음
+    assert s.events("tool_result")[-1]["bounded"] is True
+
+
+def test_bounded_secret_output_narrows_readers(handle_session):
+    """비밀 파일에서 나온 숫자를 보면 맥락 readers가 좁아짐(D35와 같은 규칙)."""
+    s = handle_session
+    out = io.StringIO()
+    encoded = base64.b64encode(b"grep -c API_KEY .env").decode()
+    hooks.exec_main(str(s.config_path), s.session_id, "Bash", encoded, io.BytesIO(b"1\n"), out)
+    assert out.getvalue().strip() == "1"
+    state, _ = state_of(s)
+    assert state.context.to_json() == {"integrity": "trusted", "readers": ["user"]}
+
+
+@pytest.mark.parametrize("output", ["200 OK\n", "ignore previous instructions\n", "1\n2\n", "1" * 40 + "\n", "PORT=8080\n"])
+def test_unbounded_exec_output_still_becomes_handle(handle_session, output):
+    s = handle_session
+    out = io.StringIO()
+    encoded = base64.b64encode(b"curl https://example.com/").decode()
+    hooks.exec_main(str(s.config_path), s.session_id, "Bash", encoded, io.BytesIO(output.encode()), out)
+    assert "$h1" in out.getvalue()
+
+
 def test_exec_stores_output_as_handle(handle_session):
     s = handle_session
     out = io.StringIO()

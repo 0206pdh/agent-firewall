@@ -640,6 +640,42 @@ def _json_object(body: str) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+# 숫자 하나, true/false, 빈 출력: D20의 "제한된" 값(integer, number, boolean)과 같은 기준(D43)
+_BOUNDED_OUTPUT = re.compile(r"(?:[-+]?\d+(?:\.\d+)?|true|false)?", re.IGNORECASE)
+BOUNDED_OUTPUT_MAX = 32
+
+
+def is_bounded_output(text: str) -> bool:
+    value = text.strip()
+    return len(value) <= BOUNDED_OUTPUT_MAX and _BOUNDED_OUTPUT.fullmatch(value) is not None
+
+
+def _show_bounded(config: Config, session_id: str, tool: str, name: str, command: str, label: Label, text: str) -> str:
+    """정보량이 제한된 출력은 핸들 없이 보여 줍니다. 무결성은 그대로 두고 readers만 좁힙니다(D20, D35, D43)."""
+    with session_state(config.state_dir, session_id) as state:
+        state.context = Label(state.context.integrity, state.context.readers.join(label.readers))
+        with AuditLog(
+            config.audit.path,
+            full_content=config.audit.full_content,
+            preview_chars=config.audit.preview_chars,
+            session=session_id,
+            seq=state.seq,
+        ) as audit:
+            audit.write(
+                "tool_result",
+                tool=name,
+                agent_tool=tool,
+                args=audit.args({"command": command}),
+                label=label.to_json(),
+                result=audit.content(text),
+                bounded=True,
+                context_label=state.context.to_json(),
+            )
+            state.seq = audit.seq
+    value = text.strip()
+    return value + "\n" if value else ""
+
+
 def exec_main(config_path: str, session_id: str, tool: str, encoded: str, stdin: Any = None, stdout: Any = None) -> int:
     """`agent-firewall exec`: 감싼 명령의 출력을 표준 입력으로 받아 핸들로 보관하고 안내만 출력합니다."""
     stdin = stdin or sys.stdin.buffer
@@ -651,6 +687,10 @@ def exec_main(config_path: str, session_id: str, tool: str, encoded: str, stdin:
         config = load_config(config_path)
         label = builtin_result_label(tool, {"command": command}, os.getcwd(), config)
         name = policy_name(tool)
+        if is_bounded_output(text):
+            stdout.write(_show_bounded(config, session_id, tool, name, command, label, text))
+            stdout.flush()
+            return 0
         with session_state(config.state_dir, session_id) as state:
             handles = state.handle_store(config.handles.max_items, config.handles.max_chars)
             handle = handles.put(text, label, name)
