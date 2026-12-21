@@ -40,7 +40,7 @@ def test_plugin_manifests():
     assert not (ROOT / ".mcp.json").exists()
     assert plugin["name"] == market["plugins"][0]["name"] == "agent-firewall"
     assert plugin["license"] == "MIT"
-    for event in ("PreToolUse", "PostToolUse", "SessionEnd"):
+    for event in ("SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"):
         command = hooks["hooks"][event][0]["hooks"][0]["command"]
         assert command == 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/client.sh"'  # 상주 프로세스 클라이언트(D38)
     client = (ROOT / "hooks" / "client.sh").read_text(encoding="utf-8")
@@ -66,9 +66,9 @@ def test_hook_matcher_covers_checked_and_labeled_tools():
 
     hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
     matcher = re.compile(f"^(?:{hooks['hooks']['PreToolUse'][0]['matcher']})$")
-    for tool in ("Read", "Edit", "Write", "Bash", "PowerShell", "WebFetch", "WebSearch", "Grep", "mcp__mail__send_email", "mcp__plugin_x__firewall__extract"):
+    for tool in ("Read", "Edit", "Write", "Bash", "PowerShell", "WebFetch", "WebSearch", "Grep", "Skill", "mcp__mail__send_email", "mcp__plugin_x__firewall__extract"):
         assert matcher.match(tool), tool
-    for tool in ("ToolSearch", "TodoWrite", "Glob", "Skill", "AskUserQuestion"):
+    for tool in ("ToolSearch", "TodoWrite", "Glob", "AskUserQuestion"):  # Skill은 지문 확인 대상(D42)
         assert not matcher.match(tool), tool
     sinks = yaml.safe_load((bundled_config_path().parent / "policy.yaml").read_text(encoding="utf-8"))["sinks"]
     for name in sinks:

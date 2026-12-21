@@ -1,8 +1,18 @@
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet --directory /ABS/PATH/TO/agent-firewall agent-firewall hook --config /ABS/PATH/TO/agent-firewall/examples/claude-code.yaml"
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
-        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell|WebFetch|WebSearch|Grep|mcp__.*",
+        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell|WebFetch|WebSearch|Grep|Skill|mcp__.*",
         "hooks": [
           {
             "type": "command",
@@ -13,7 +23,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell|WebFetch|WebSearch|Grep|mcp__.*",
+        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell|WebFetch|WebSearch|Grep|Skill|mcp__.*",
         "hooks": [
           {
             "type": "command",

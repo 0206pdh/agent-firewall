@@ -137,6 +137,7 @@ The default policy ([`src/agent_firewall/defaults/policy.yaml`](src/agent_firewa
 - Local work (`ls`, `pytest`, `Edit`, ...) is not checked.
 - Folder-wide `Grep` skips secret files and tells the agent to `Read` them instead (so they become handles).
 - Self-protection: changing the firewall's own config, state or code, or Claude Code's settings, needs your approval, so a fooled agent cannot switch the firewall off.
+- Fingerprint pinning: at session start the firewall compares skills (`~/.claude/skills`, `.claude/skills`), hook settings and MCP server configs (`~/.claude.json`, `.mcp.json`) with the fingerprints it saved. New items are reported; a skill or MCP server that changed since you last approved it needs your approval before its first use.
 
 ### Option B: MCP proxy (any MCP client)
 
@@ -187,7 +188,7 @@ Use `mode: monitor` to log what *would* have been blocked without blocking anyth
 
 **Does not protect against (yet):**
 
-- Malicious MCP servers or skills (tool poisoning). Hash pinning is planned.
+- Malicious MCP servers or skills (tool poisoning). Fingerprint pinning only catches a skill or MCP server config that *changes* after you approved it; it cannot tell a skill that was malicious from the start, a server whose code changes behind the same config (for example `npx pkg@latest`), or installed plugins.
 - Wrong answers. A fooled agent can still write a bad summary; it just can't exfiltrate.
 - Egress the firewall cannot see: shell commands are classified by pattern (`curl`, `git push`, ...), so `python -c "requests.post(...)"` slips through, and so does a secret read through a variable or a script instead of a visible path. Network-level control is planned.
 - Short attacker-written strings that pass through bounded extraction (for example a 64-character email subject).
