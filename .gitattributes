@@ -2,4 +2,3 @@
 *.sh text eol=lf
 hooks/*.json text eol=lf
 .claude-plugin/*.json text eol=lf
-.mcp.json text eol=lf

@@ -9,5 +9,11 @@
   "homepage": "https://github.com/0206pdh/agent-firewall",
   "repository": "https://github.com/0206pdh/agent-firewall",
   "license": "MIT",
-  "keywords": ["security", "prompt-injection", "firewall", "mcp", "secrets", "information-flow-control"]
+  "keywords": ["security", "prompt-injection", "firewall", "mcp", "secrets", "information-flow-control"],
+  "mcpServers": {
+    "agent-firewall-tools": {
+      "command": "uv",
+      "args": ["run", "--quiet", "--project", "${CLAUDE_PLUGIN_ROOT}", "agent-firewall", "tools"]
+    }
+  }
 }
