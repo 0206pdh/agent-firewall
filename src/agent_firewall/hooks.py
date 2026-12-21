@@ -2,6 +2,7 @@
 
 Claude Code가 도구 호출 전후로 훅 프로세스를 띄우고 사건 JSON을 표준 입력으로 줍니다.
 MCP 도구와 내장 도구를 같은 규칙으로 다룹니다(05_결정기록 D26, D27).
+- SessionStart: 스킬, 훅, MCP 서버 설정의 지문 비교(D42)
 - PreToolUse: 인자 라벨, 정책 검사, 차단(deny)과 승인(ask), 핸들 치환과 내장 도구 호출 다시 쓰기
 - PostToolUse: 결과 라벨, 맥락 라벨 갱신, MCP 결과를 핸들로 바꾸기
 세션 상태는 Claude Code의 session_id별 파일에 저장합니다. MCP를 import하지 않습니다.
@@ -19,6 +20,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from agent_firewall import pins
 from agent_firewall.audit import AuditLog
 from agent_firewall.config import BUILTIN_SERVER, SEPARATOR, BuiltinsConfig, Config, load_config
 from agent_firewall.handles import FIREWALL_TOOL_NAMES, HandleStore, UnknownHandleError, handle_message
@@ -106,6 +108,7 @@ def firewall_dirs(config: Config) -> tuple[str, ...]:
 def protected_paths(config: Config, cwd: str) -> tuple[str, ...]:
     """에이전트가 바꾸거나 지우면 방화벽이 꺼지거나 약해지는 경로(D39)."""
     paths = set(firewall_dirs(config))
+    paths.add(str(pins_path(config)))  # 지문 파일을 고치면 바뀐 스킬이 승인 없이 쓰임(D42)
     paths.add(str(Path(__file__).resolve().parent))  # 방화벽 코드와 기본 정책
     # 설정 파일과 정책 파일은 파일 자체만 보호합니다(폴더 전체를 보호하면 프로젝트 전체가 막힐 수 있음).
     paths.update(str(p) for p in (config.path, config.policy_path) if p is not None and p.is_file())
@@ -117,6 +120,11 @@ def protected_paths(config: Config, cwd: str) -> tuple[str, ...]:
     if cwd:
         paths.update(str(Path(cwd) / ".claude" / name) for name in ("settings.json", "settings.local.json"))
     return tuple(sorted(paths))
+
+
+def pins_path(config: Config) -> Path:
+    """지문 파일(D42). 세션 폴더 안에 두면 오래된 세션 정리(*.json)에 지워지므로 한 단계 위에 둡니다."""
+    return config.state_dir.parent / "pins.json"
 
 
 def touches_protected(value: str, cwd: str, config: Config) -> bool:
@@ -233,6 +241,8 @@ def handle_event(event: dict[str, Any], config: Config) -> dict[str, Any] | None
                 )
                 state.started = True
             match event.get("hook_event_name"):
+                case "SessionStart":
+                    output = session_start(event, config, audit)
                 case "PreToolUse":
                     output = pre_tool_use(event, config, state, audit, handles)
                 case "PostToolUse":
@@ -304,10 +314,13 @@ def pre_tool_use(
     decision = (
         config.policy.sinks.evaluate(name, upstream_args, arg_labels, state.context) if checked else Decision(Action.ALLOW)
     )
-    tamper = tamper_violation(tool, tool_input, str(event.get("cwd") or ""), config)
-    if tamper is not None:
-        checked = True
-        decision = Decision(Action.ASK_USER, (*decision.violations, tamper))
+    cwd = str(event.get("cwd") or "")
+    # 자기 보호(D39)와 바뀐 스킬·MCP 서버(D42)는 승인을 요구합니다. 정책이 이미 차단이면 차단을 유지합니다.
+    for extra_violation in (tamper_violation(tool, tool_input, cwd, config), pin_violation(tool, tool_input, cwd, config)):
+        if extra_violation is not None:
+            checked = True
+            action = Action.BLOCK if decision.action is Action.BLOCK else Action.ASK_USER
+            decision = Decision(action, (*decision.violations, extra_violation))
     enforce = config.mode == "enforce"
     action = decision.action if enforce else Action.LOG
     record: dict[str, Any] = dict(
@@ -374,6 +387,97 @@ def tamper_violation(tool: str, tool_input: dict[str, Any], cwd: str, config: Co
             "이 호출은 agent-firewall의 설정, 상태, 코드나 Claude Code 설정을 건드립니다. 속은 에이전트가 방화벽을 끄는 데 쓸 수 있습니다.",
         ),
     )
+
+
+PIN_TOOLS = frozenset({"Skill"})  # MCP 도구와 함께 지문 대기 여부를 보는 도구(D42)
+
+
+def _pin_target(tool: str) -> bool:
+    return tool in PIN_TOOLS or (tool.startswith(MCP_PREFIX) and not is_firewall_tool(policy_name(tool)))
+
+
+def pin_violation(tool: str, tool_input: dict[str, Any], cwd: str, config: Config) -> Violation | None:
+    """승인 대기 중인(지문이 바뀐) 스킬이나 MCP 서버를 쓰는 호출(D42)."""
+    if not _pin_target(tool):
+        return None
+    item = pins.pending_for(pins_path(config), tool, tool_input, cwd)
+    if item is None:
+        return None
+    return Violation(
+        "pins.changed",
+        tr(
+            f"{pin_label(item)} changed since you last approved it ({item.source}). "
+            "Approve only if you expected this change (for example, you updated it yourself). After approval it is pinned again.",
+            f"{pin_label(item)}이(가) 마지막으로 승인한 뒤 바뀌었습니다({item.source}). "
+            "직접 업데이트한 경우처럼 예상한 변경일 때만 허락하세요. 허락하면 새 지문을 다시 저장합니다.",
+        ),
+        identity=item.key,
+    )
+
+
+def pin_label(item: pins.Item) -> str:
+    kind = {pins.SKILL: tr("Skill", "스킬"), pins.HOOKS: tr("Hooks", "훅"), pins.MCP: tr("MCP server", "MCP 서버")}.get(item.kind, item.kind)
+    name = re.sub(r"[\x00-\x1f\x7f]", "", item.name)[:60]  # 이름은 저장소 작성자가 정함: 제어 문자를 빼고 줄임
+    scope = {"user": tr("user", "사용자"), "project": tr("project", "프로젝트"), "local": tr("local", "로컬")}.get(item.scope, item.scope)
+    return f"{kind} '{name}' ({scope})"
+
+
+def _pin_list(items: tuple[pins.Item, ...], limit: int = 8) -> str:
+    shown = ", ".join(pin_label(i) for i in items[:limit])
+    more = len(items) - limit
+    return shown + (tr(f" and {more} more", f" 외 {more}개") if more > 0 else "")
+
+
+def session_start(event: dict[str, Any], config: Config, audit: AuditLog) -> dict[str, Any] | None:
+    """세션을 시작할 때 스킬, 훅, MCP 서버 설정의 지문을 비교합니다(D42)."""
+    if str(event.get("source") or "") == "compact":
+        return None  # 대화 압축은 같은 세션이 이어지는 것이므로 다시 알리지 않습니다
+    changes = pins.check(pins_path(config), str(event.get("cwd") or ""))
+    audit.write(
+        "pins_check",
+        first_run=changes.first_run,
+        pinned=changes.pinned,
+        new=[i.key for i in changes.new],
+        changed=[i.key for i in changes.changed],
+        pending=[i.key for i in changes.pending],
+    )
+    lines: list[str] = []
+    if changes.first_run:
+        lines.append(
+            tr(
+                f"pinned fingerprints for {changes.pinned} item(s) (skills, hook settings, MCP server configs). You will be told when they change.",
+                f"스킬, 훅 설정, MCP 서버 설정 {changes.pinned}개의 지문을 저장했습니다. 바뀌면 알려 드립니다.",
+            )
+        )
+    elif changes.new:
+        lines.append(tr(f"new since last time: {_pin_list(changes.new)}.", f"지난번 이후 새로 생김: {_pin_list(changes.new)}."))
+    hooks_changed = tuple(i for i in changes.changed if i.kind not in pins.GATED)
+    if hooks_changed:
+        lines.append(
+            tr(
+                f"changed: {_pin_list(hooks_changed)}. Hooks run without asking; check them if you did not change them.",
+                f"바뀜: {_pin_list(hooks_changed)}. 훅은 묻지 않고 실행되니, 직접 바꾼 것이 아니면 확인하세요.",
+            )
+        )
+    if changes.pending:
+        lines.append(
+            tr(
+                f"changed since you last approved them: {_pin_list(changes.pending)}. You will be asked before each is used.",
+                f"마지막 승인 뒤 바뀜: {_pin_list(changes.pending)}. 쓰기 전에 승인을 요청합니다.",
+            )
+        )
+    if not lines:
+        return None
+    output: dict[str, Any] = {"systemMessage": "[agent-firewall] " + " ".join(lines)}
+    if changes.pending:
+        output["hookSpecificOutput"] = {
+            "hookEventName": "SessionStart",
+            "additionalContext": tr(
+                f"[agent-firewall] These changed since the user last approved them, so using them needs the user's approval: {_pin_list(changes.pending)}.",
+                f"[agent-firewall] 다음 항목은 사용자가 마지막으로 승인한 뒤 바뀌어서, 쓰려면 사용자 승인이 필요합니다: {_pin_list(changes.pending)}.",
+            ),
+        }
+    return output
 
 
 def rewrite_builtin(
@@ -460,6 +564,11 @@ def post_tool_use(
     tool_input = _tool_input(event)
     name = policy_name(tool)
     mcp = tool.startswith(MCP_PREFIX)
+    if config.mode == "enforce" and _pin_target(tool):
+        # 실행됐다는 것은 PreToolUse의 승인 요청을 사용자가 허락했다는 뜻이므로 새 지문을 저장합니다(D42).
+        item = pins.pending_for(pins_path(config), tool, tool_input, str(event.get("cwd") or ""))
+        if item is not None and pins.accept(pins_path(config), item):
+            audit.write("pin_accepted", tool=name, agent_tool=tool, key=item.key, sha256=item.digest)
     if handles is not None:
         if mcp and is_firewall_tool(name):
             return None  # 방화벽 도구 서버가 직접 기록하고 맥락을 갱신함
@@ -580,13 +689,17 @@ def exec_main(config_path: str, session_id: str, tool: str, encoded: str, stdin:
 def ask_message(name: str, decision: Decision) -> str:
     lines = [tr(f"[agent-firewall] This call needs approval: {name}", f"[agent-firewall] 승인이 필요한 호출입니다: {name}")]
     lines += [f"- {v.reason}" for v in decision.violations]
-    lines.append(
-        tr(
-            "External or private data was read earlier in this conversation. Allow it only if you asked for this.",
-            "대화 중에 외부 데이터나 비공개 데이터를 읽었기 때문입니다. 직접 요청한 작업이 맞을 때만 허용하세요.",
+    if any(v.rule not in NON_FLOW_RULES for v in decision.violations):
+        lines.append(
+            tr(
+                "External or private data was read earlier in this conversation. Allow it only if you asked for this.",
+                "대화 중에 외부 데이터나 비공개 데이터를 읽었기 때문입니다. 직접 요청한 작업이 맞을 때만 허용하세요.",
+            )
         )
-    )
     return "\n".join(lines)
+
+
+NON_FLOW_RULES = frozenset({"self_protection", "pins.changed"})  # 맥락(읽은 데이터)과 상관없는 규칙
 
 
 def _pre_output(decision: str | None, reason: str | None, updated_input: dict[str, Any] | None = None) -> dict[str, Any]:

@@ -54,11 +54,8 @@ def safe_id(session_id: str) -> str:
 
 
 @contextmanager
-def session_state(state_dir: Path, session_id: str) -> Iterator[SessionState]:
-    """세션 파일을 잠그고 상태를 읽어 주고, 끝나면 저장합니다."""
-    state_dir.mkdir(parents=True, exist_ok=True)
-    path = state_dir / f"{safe_id(session_id)}.json"
-    lock = path.with_suffix(".lock")
+def file_lock(lock: Path) -> Iterator[None]:
+    """잠금 파일로 여러 훅 프로세스(또는 상주 프로세스의 스레드)가 같은 파일을 차례로 쓰게 합니다."""
     deadline = time.monotonic() + _LOCK_TIMEOUT
     while True:
         try:
@@ -76,13 +73,26 @@ def session_state(state_dir: Path, session_id: str) -> Iterator[SessionState]:
                 raise TimeoutError(tr(f"Could not lock the session state: {lock}", f"세션 상태 잠금을 얻지 못했습니다: {lock}")) from None
             time.sleep(0.02)
     try:
-        state = SessionState.from_json(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else SessionState()
-        yield state
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state.to_json(), ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
+        yield
     finally:
         lock.unlink(missing_ok=True)
+
+
+def write_json_atomic(path: Path, data: Any) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+@contextmanager
+def session_state(state_dir: Path, session_id: str) -> Iterator[SessionState]:
+    """세션 파일을 잠그고 상태를 읽어 주고, 끝나면 저장합니다."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    path = state_dir / f"{safe_id(session_id)}.json"
+    with file_lock(path.with_suffix(".lock")):
+        state = SessionState.from_json(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else SessionState()
+        yield state
+        write_json_atomic(path, state.to_json())
 
 
 def remove_session(state_dir: Path, session_id: str) -> None:

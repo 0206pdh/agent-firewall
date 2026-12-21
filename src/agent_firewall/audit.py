@@ -16,7 +16,9 @@ from agent_firewall.i18n import tr
 
 KST = timezone(timedelta(hours=9))
 
-EVENTS = frozenset({"session_end", "session_start", "tools_listed", "tool_call", "tool_result", "decision", "approval", "error"})
+EVENTS = frozenset(
+    {"session_end", "session_start", "tools_listed", "tool_call", "tool_result", "decision", "approval", "error", "pins_check", "pin_accepted"}
+)
 
 
 class AuditLog:

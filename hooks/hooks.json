@@ -1,9 +1,20 @@
 {
-  "description": "agent-firewall: labels every tool result, replaces secrets and untrusted content with handles, and checks outbound calls (shell egress, WebFetch, MCP writes) against the policy before they run. When a session ends, its state (which can hold secret file contents as handles) is deleted. Hooks run only for tools that read external data or secrets, write files, or can send data out (built-ins listed in the matcher and every MCP tool). A resident process on 127.0.0.1 (random port, per-user token, exits after 30 idle minutes) answers hook calls quickly; if it is not running, the hook runs in Python and starts it. The first call may take longer while uv installs dependencies.",
+  "description": "agent-firewall: labels every tool result, replaces secrets and untrusted content with handles, and checks outbound calls (shell egress, WebFetch, MCP writes) against the policy before they run. When a session starts, it compares the fingerprints of skills, hook settings and MCP server configs with the pinned ones and asks before a changed skill or MCP server is used. When a session ends, its state (which can hold secret file contents as handles) is deleted. Hooks run only for tools that read external data or secrets, write files, or can send data out (built-ins listed in the matcher and every MCP tool). A resident process on 127.0.0.1 (random port, per-user token, exits after 30 idle minutes) answers hook calls quickly; if it is not running, the hook runs in Python and starts it. The first call may take longer while uv installs dependencies.",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/client.sh\"",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
-        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell|WebFetch|WebSearch|Grep|mcp__.*",
+        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell|WebFetch|WebSearch|Grep|Skill|mcp__.*",
         "hooks": [
           {
             "type": "command",
@@ -15,7 +26,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell|WebFetch|WebSearch|Grep|mcp__.*",
+        "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell|WebFetch|WebSearch|Grep|Skill|mcp__.*",
         "hooks": [
           {
             "type": "command",

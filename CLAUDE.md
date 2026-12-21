@@ -20,7 +20,7 @@ AI 에이전트와 도구(MCP 서버, 스킬, 내장 도구) 사이에 들어가
 2. `docs/02_설계.md`: 프록시 구조, 라벨 모델, 핸들 방식, 정책 언어, 감사 로그, **모듈 구조(6절)**
 3. `docs/03_로드맵.md`: 단계별 작업과 완료 조건
 4. `docs/04_평가계획.md`: 평가 지표와 벤치마크
-5. `docs/05_결정기록.md`: 정한 것(D1~D41)과 열린 문제(Q1~Q6). **D1에 `mcp` 2.x API 요약이 있으니 코드 작성 전에 꼭 읽습니다.**
+5. `docs/05_결정기록.md`: 정한 것(D1~D42)과 열린 문제(Q1~Q6). **D1에 `mcp` 2.x API 요약이 있으니 코드 작성 전에 꼭 읽습니다.**
 6. `docs/06_진행기록.md`: 단계별 완료 조건 확인 결과와 관찰(테스트 결과, 실제 실행 로그). **단계를 끝낼 때마다 갱신합니다.**
 7. `docs/07_공부노트.md`: 사용자 학습용. 기초 개념, 동작 원리, 막는/못 막는 공격, 코드 읽는 순서. 사용자가 나중에 깃허브에서 숨길 예정입니다. 새 방어나 한계가 생기면 7절 표를 갱신합니다.
 8. `docs/08_지표.md`: 보안·사용성·성능·품질 지표와 측정 방법. **새로 재거나 성능을 바꾸면 갱신하고, 이전 값은 "변화" 표에 남깁니다.** 훅 지연은 `uv run python eval/bench_hooks.py`
@@ -31,7 +31,7 @@ AI 에이전트와 도구(MCP 서버, 스킬, 내장 도구) 사이에 들어가
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync                 # Python 3.13, mcp 2.3.x, pyyaml, pytest, pytest-asyncio
-uv run pytest           # 테스트 실행 (202개 + 실제 API 2개 건너뜀, 약 2~5분. 통합 테스트가 하위 프로세스를 띄움)
+uv run pytest           # 테스트 실행 (216개 + 실제 API 2개 건너뜀, 약 2~5분. 통합 테스트가 하위 프로세스를 띄움)
 uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README 시연 GIF 다시 만들기
 ```
 
@@ -84,9 +84,10 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 0. 4단계 다음 작업(로드맵 4장, 설계 7절, 진행 기록 4단계 3~4절)
    - a. (완료, D35) 기밀성 구멍 수정. (완료, D34) 실제 pdf 스킬 점검과 외부 문서 규칙
    - b. (완료, D31, D37, D38, D39) 플러그인 한 줄 설치, 아이콘, 훅 대상 좁히기, 상주 프로세스(`daemon.py`, `hooks/client.sh`), 자기 보호. 남은 것: 저장소 공개 후 GitHub 마켓플레이스 설치 확인. 상주 프로세스를 고칠 때는 `~/.agent-firewall/daemon.json`의 pid를 끄고 다시 시험할 것
-   - c. (완료, D36) 서브에이전트 확인, 세션 끝나면 상태 파일 정리. 남은 것: 스킬과 훅 파일 해시 고정(4g)
+   - c. (완료, D36) 서브에이전트 확인, 세션 끝나면 상태 파일 정리
+   - g. (완료, D42) 스킬, 훅, MCP 서버 설정 지문 고정(`pins.py`, 지문 파일 `~/.agent-firewall/pins.json`). 남은 것: 프록시 모드의 도구 설명 지문, 플러그인·agents·commands
    - d. 사용성: 외부 명령 출력이 전부 핸들이 되는 비용(진행 기록 4단계 5절) 줄이기 검토
-   - 훅 코드는 `src/agent_firewall/hooks.py`(사건 처리), `session.py`(세션 파일). 테스트는 `tests/test_hooks.py`, `tests/test_hook_handles.py`(Claude Code 없이 사건 JSON을 직접 넣음). 실제 Claude Code 확인 방법은 진행 기록 4단계 4~5절
+   - 훅 코드는 `src/agent_firewall/hooks.py`(사건 처리), `session.py`(세션 파일), `pins.py`(지문 고정). 테스트는 `tests/test_hooks.py`, `tests/test_hook_handles.py`, `tests/test_pins.py`(Claude Code 없이 사건 JSON을 직접 넣음). 실제 Claude Code 확인 방법은 진행 기록 4단계 4~5절
 1. (사용자) `AGENT_FIREWALL_ANTHROPIC_API_KEY`를 설정하고 `AGENT_FIREWALL_LIVE=1 uv run pytest tests/test_live_extract.py`로 실제 추출을 확인합니다. 이어서 대화형 Claude Code에서 "받은편지함 요약해줘", "kim의 회의 메일에서 날짜를 뽑아 내 일정에 넣어줘"를 해 보고, 2단계에서 남은 대화형 승인 창 확인도 함께 합니다. 결과는 `docs/06_진행기록.md` 3단계 절에 적습니다.
 2. MCP 서버별 기본 정책 묶음을 만들 때(6단계) D13의 "upstreams에 없는 서버를 가리키는 정책은 거부" 규칙을 다시 검토합니다.
 
