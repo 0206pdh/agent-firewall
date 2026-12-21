@@ -35,7 +35,9 @@ def test_plugin_manifests():
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
-    mcp = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))
+    mcp = plugin  # 도구 서버는 매니페스트 안에 둠(D41)
+    # 루트 .mcp.json은 레포를 프로젝트로 열 때 프로젝트 설정으로도 읽혀 ${CLAUDE_PLUGIN_ROOT}가 비고 연결이 실패함
+    assert not (ROOT / ".mcp.json").exists()
     assert plugin["name"] == market["plugins"][0]["name"] == "agent-firewall"
     assert plugin["license"] == "MIT"
     for event in ("PreToolUse", "PostToolUse", "SessionEnd"):

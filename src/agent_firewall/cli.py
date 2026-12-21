@@ -29,7 +29,16 @@ async def serve(proxy: FirewallProxy) -> None:
         await proxy.server.run(read_stream, write_stream, proxy.server.create_initialization_options())
 
 
+def _utf8_stdio() -> None:
+    """표준 입출력을 UTF-8로 고정합니다(D40). Windows는 콘솔 밖에서도 로캘 인코딩(한국어판은 CP949)을 써서,
+    Claude Code가 UTF-8로 주고받는 훅 JSON과 핸들 안내문의 한글이 깨집니다."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and (getattr(stream, "encoding", "") or "").lower().replace("-", "") != "utf8":
+            stream.reconfigure(encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_stdio()
     argv = sys.argv[1:] if argv is None else argv
     commands = {"hook": hook_main, "exec": exec_main, "tools": tools_main, "init": init_main, "daemon": daemon_main}
     if argv[:1] and argv[0] in commands:

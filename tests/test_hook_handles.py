@@ -6,6 +6,7 @@ import io
 import json
 import shutil
 import subprocess
+import sys
 
 import pytest
 import yaml
@@ -90,6 +91,24 @@ def test_wrapped_command_runs_in_bash(handle_session):
     assert result.returncode == 3  # 원래 명령의 종료 코드를 유지
     _, store = state_of(s)
     assert "TOKEN-SECRET-42" in store.get("$h1").text
+
+
+def test_cli_stdio_is_utf8_even_on_cp949_locale(handle_session):
+    """한국어판 Windows(로캘 CP949)에서도 exec가 입력과 안내문을 UTF-8로 다룸(D40)."""
+    s = handle_session
+    encoded = base64.b64encode("echo 한글".encode("utf-8")).decode()
+    env = {**os.environ, "PYTHONIOENCODING": "cp949"}  # 로캘 인코딩이 CP949인 상황을 어느 OS에서나 재현
+    result = subprocess.run(
+        [sys.executable, "-m", "agent_firewall.cli", "exec", "--config", str(s.config_path), "--session", s.session_id, "--tool", "Bash", "--b64", encoded],
+        input="출력 한글 ✓\n".encode("utf-8"),
+        capture_output=True,
+        cwd=s.cwd,
+        env=env,
+    )
+    out = result.stdout.decode("utf-8")  # UTF-8이 아니면 여기서 실패
+    assert result.returncode == 0 and "$h1" in out
+    _, store = state_of(s)
+    assert store.get("$h1").text == "출력 한글 ✓\n"
 
 
 def test_mcp_result_becomes_handle_and_args_are_resolved(handle_session):

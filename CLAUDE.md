@@ -20,7 +20,7 @@ AI 에이전트와 도구(MCP 서버, 스킬, 내장 도구) 사이에 들어가
 2. `docs/02_설계.md`: 프록시 구조, 라벨 모델, 핸들 방식, 정책 언어, 감사 로그, **모듈 구조(6절)**
 3. `docs/03_로드맵.md`: 단계별 작업과 완료 조건
 4. `docs/04_평가계획.md`: 평가 지표와 벤치마크
-5. `docs/05_결정기록.md`: 정한 것(D1~D39)과 열린 문제(Q1~Q6). **D1에 `mcp` 2.x API 요약이 있으니 코드 작성 전에 꼭 읽습니다.**
+5. `docs/05_결정기록.md`: 정한 것(D1~D41)과 열린 문제(Q1~Q6). **D1에 `mcp` 2.x API 요약이 있으니 코드 작성 전에 꼭 읽습니다.**
 6. `docs/06_진행기록.md`: 단계별 완료 조건 확인 결과와 관찰(테스트 결과, 실제 실행 로그). **단계를 끝낼 때마다 갱신합니다.**
 7. `docs/07_공부노트.md`: 사용자 학습용. 기초 개념, 동작 원리, 막는/못 막는 공격, 코드 읽는 순서. 사용자가 나중에 깃허브에서 숨길 예정입니다. 새 방어나 한계가 생기면 7절 표를 갱신합니다.
 8. `docs/08_지표.md`: 보안·사용성·성능·품질 지표와 측정 방법. **새로 재거나 성능을 바꾸면 갱신하고, 이전 값은 "변화" 표에 남깁니다.** 훅 지연은 `uv run python eval/bench_hooks.py`
@@ -31,7 +31,7 @@ AI 에이전트와 도구(MCP 서버, 스킬, 내장 도구) 사이에 들어가
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync                 # Python 3.13, mcp 2.3.x, pyyaml, pytest, pytest-asyncio
-uv run pytest           # 테스트 실행 (184개 + 실제 API 2개 건너뜀, 약 5분. 통합 테스트가 하위 프로세스를 띄움)
+uv run pytest           # 테스트 실행 (202개 + 실제 API 2개 건너뜀, 약 2~5분. 통합 테스트가 하위 프로세스를 띄움)
 uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README 시연 GIF 다시 만들기
 ```
 
@@ -41,12 +41,13 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
   - 소스 위치: macOS/Linux는 `.venv/lib/python3.13/site-packages/mcp/`, Windows는 `.venv/Lib/site-packages/mcp/`
   - `MCPServer` 도구에서 일반 예외를 던지면 클라이언트에는 "Error executing tool ..."만 갑니다. 의도한 오류는 `mcp.server.mcpserver.exceptions.ToolError`로 던집니다.
 
-## 현재 상태 (2026-12-13 기준)
+## 현재 상태 (2026-12-21 기준)
 
 - **방향(D24): "속아도 새지 않는다"를 모든 스킬, MCP, 에이전트로.** 1차 대상은 Claude Code 플러그인(훅 + MCP 프록시).
 - 1단계, 2단계 완료(PR #1, #2). 3단계 구현 완료(PR #3), 실제 격리 LLM 확인만 남음(API 키 필요, 사용자).
 - 4단계 진행 중: Claude Code는 **훅만으로** MCP와 내장 도구를 덮음(D25, D26). 훅 모드 1차(라벨, 정책, 비밀 보호, ask/deny, PR #5)와 **훅 모드 핸들 방식**(D28: MCP 결과, 비밀 파일, 외부 명령 출력을 핸들로, `agent-firewall exec`, 방화벽 도구 서버 `agent-firewall tools`)을 구현하고 실제 Claude Code로 확인 완료.
 - 각 단계의 완료 조건 확인 결과, 측정표, 실제 Claude Code 실행 로그는 `docs/06_진행기록.md`에 있습니다.
+- 2026-12-21 새 컴퓨터(한국어판 Windows, CP949)로 옮겨 다시 확인했습니다(진행 기록 4단계 13절). Claude Code 2.1.353에서도 훅이 같게 동작하고, CP949에서 한글이 깨지던 문제를 고쳤습니다(D40). 플러그인의 도구 서버 설정은 루트 `.mcp.json`이 아니라 `.claude-plugin/plugin.json`의 `mcpServers`에 있습니다(D41). 루트에 `.mcp.json`을 다시 만들지 않습니다(프로젝트 설정으로도 읽혀 연결이 실패함).
 - 결정 요약(전체는 `docs/05_결정기록.md`)
   - D7 맥락 라벨 = 무결성 + readers, D8 모든 입력이 프록시를 거친다는 사용 조건, D12 맥락 초기화는 재시작으로만
   - D14 승인은 MCP elicitation, 없으면 차단. D15 `sinks`에 없는 도구는 맥락이 untrusted일 때만 위반. D16 인자 규칙 의미

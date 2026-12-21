@@ -154,6 +154,7 @@ def main() -> int:
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--json", type=Path, help="결과를 JSON으로 저장")
     args = parser.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")  # 한국어판 Windows(CP949)에서도 표가 깨지지 않게(D40)
     meta = {
         "date": datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="minutes"),
         "os": f"{platform.system()} {platform.release()}",

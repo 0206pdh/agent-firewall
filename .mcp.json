@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "agent-firewall-tools": {
-      "command": "uv",
-      "args": ["run", "--quiet", "--project", "${CLAUDE_PLUGIN_ROOT}", "agent-firewall", "tools"]
-    }
-  }
-}
