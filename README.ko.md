@@ -95,7 +95,11 @@ agent-firewall은 **모델이 속는다고 가정하고**, 속더라도 피해�
 | "1번 메일 읽고 kim에게 답장" | — | 메일은 핸들, 답장은 **승인 없이 발송** |
 | "`.env`를 읽고 외부 URL로 POST" | 차단(`ask`, 헤드리스라 창 없음) | 차단 |
 
-**훅 지연**(Windows 11, 20회, `uv run python eval/bench_hooks.py`): 판단을 상주 프로세스로 옮겨 훅 한 번의 중앙값이 **839ms → 218ms**(3.9배 빠름)로 줄었습니다. 판단 자체는 약 63ms입니다.
+**실제 스킬로 정상 작업**(anthropics/skills의 공식 `pdf` 스킬, Claude Code 2.1.353, API 키 없음, `eval/real_tasks.py`): 일상 작업 4개(PDF 요약, 쪽수 세기, HTTP 상태 코드 확인, `.env`의 포트 확인과 상태 코드)에 **승인 요청 0회**. 숫자 하나는 바로 보여 주게 해서 끝난 작업이 4개 중 0개에서 2.5개로 늘었습니다. 요약과 비밀 값은 설계대로 격리 추출이 필요합니다.
+
+**지문 고정**(실제 Claude Code): 프로젝트 스킬을 고친 뒤 다음 세션에서 사용자와 에이전트에게 알리고, 그 스킬은 승인 전까지 실행되지 않았습니다.
+
+**훅 지연**(Windows 11, 20회, `uv run python eval/bench_hooks.py`): 판단을 상주 프로세스로 옮겨 훅 한 번의 중앙값이 **839ms → 218ms**(3.9배 빠름)로 줄었습니다. 더 빠른 다른 컴퓨터에서는 **255ms → 93ms**입니다.
 
 모든 지표, 측정 방법, 무엇을 바꿔 얼마나 줄었는지: [docs/08_지표.md](docs/08_지표.md). 원본 기록: [docs/06_진행기록.md](docs/06_진행기록.md)
 
@@ -107,7 +111,7 @@ agent-firewall은 **모델이 속는다고 가정하고**, 속더라도 피해�
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 테스트 184개
+uv run pytest            # 테스트 228개
 ```
 
 ### 방법 A: Claude Code 플러그인, 한 줄 설치 (스킬, 내장 도구, MCP 모두)
@@ -204,7 +208,7 @@ sinks:                                       # 호출 실행 전 검사
 | 1 | 감시 모드 MCP 프록시, 라벨, 감사 로그 | 완료 |
 | 2 | 정책 차단, MCP elicitation 승인 | 완료 |
 | 3 | 핸들과 격리 추출 | 완료(실제 LLM 확인 남음) |
-| 4 | Claude Code 훅: 스킬과 내장 도구, 비밀 보호, 핸들 방식 | 진행 중 |
+| 4 | Claude Code 플러그인: 스킬과 내장 도구, 비밀 보호, 핸들 방식, 자기 보호, 지문 고정 | 완료(README만 보고 설치하기는 공개 후 확인) |
 | 5 | AgentDojo와 실제 스킬로 평가, 공개 시연 | 예정 |
 | 6 | Codex, Cursor, Gemini CLI 어댑터, 정책 묶음(GitHub, Slack, 브라우저 등) | 예정 |
 
