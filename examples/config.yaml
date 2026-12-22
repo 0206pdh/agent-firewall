@@ -24,6 +24,7 @@ policy: policies/mail.yaml                # 이 파일 기준 상대 경로
 handles:                                  # 3단계: 비신뢰 결과를 핸들로 돌려줌 (D19)
   enabled: true
 
-extract:                                  # firewall__extract의 격리 LLM (D21). 인증은 ANTHROPIC_API_KEY
+extract:                                  # firewall__extract의 격리 LLM (D21, D44)
+  backend: auto                           # auto: 전용 키(AGENT_FIREWALL_ANTHROPIC_API_KEY)가 있으면 API, 없으면 로그인한 Claude Code
   model: claude-opus-5-5                  # 작은 모델로 바꿀 수 있음: claude-haiku-5-5
   bounded_string_max: 64                  # 이 길이 이하 문자열은 "정보량이 제한된" 값으로 봄 (D20)
