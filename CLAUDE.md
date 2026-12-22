@@ -31,7 +31,7 @@ AI 에이전트와 도구(MCP 서버, 스킬, 내장 도구) 사이에 들어가
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync                 # Python 3.13, mcp 2.3.x, pyyaml, pytest, pytest-asyncio
-uv run pytest           # 테스트 실행 (260개 + 실제 격리 LLM 4개 건너뜀, 약 2~5분. 통합 테스트가 하위 프로세스를 띄움)
+uv run pytest           # 테스트 실행 (262개 + 실제 격리 LLM 4개 건너뜀, 약 2~5분. 통합 테스트가 하위 프로세스를 띄움)
 uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README 시연 GIF 다시 만들기
 ```
 
@@ -49,7 +49,7 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 - 1단계, 2단계 완료(PR #1, #2). 3단계 구현 완료(PR #3). 실제 격리 LLM은 Claude Code 방식으로 확인(D44), API 방식은 키가 있을 때(사용자).
 - 4단계 진행 중: Claude Code는 **훅만으로** MCP와 내장 도구를 덮음(D25, D26). 훅 모드 1차(라벨, 정책, 비밀 보호, ask/deny, PR #5)와 **훅 모드 핸들 방식**(D28: MCP 결과, 비밀 파일, 외부 명령 출력을 핸들로, `agent-firewall exec`, 방화벽 도구 서버 `agent-firewall tools`)을 구현하고 실제 Claude Code로 확인 완료.
   - 이어서 플러그인 한 줄 설치(D31), 셸 유출(D32), 외부 문서(D34), 기밀성 구멍(D35), 서브에이전트와 세션 정리(D36), 훅 대상 좁히기(D37), 상주 프로세스(D38), 자기 보호(D39), UTF-8 고정(D40), 도구 서버 설정 위치(D41), 지문 고정(D42, 4g), 제한된 출력은 바로 보여 주기(D43, 4d)까지 완료(PR #9~#24). 이어서 API 키 없는 격리 추출(D44: 로그인한 Claude Code로, 실제 스킬 정상 작업 4 / 4 끝남, 진행 기록 4단계 16절), 오염된 파일 추적과 PDF 텍스트 핸들(D45, 17.1절).
-  - 사용자 확인 절차(대화형 P1~P10, 마켓플레이스 설치, 선택: 메일 M1~M3)는 진행 기록 4단계 17절. 시험 폴더는 `uv run --with reportlab python eval/try_project.py <폴더>`.
+  - 사용자 확인 절차(대화형 P1~P10, 마켓플레이스 설치, 선택: 메일 M1~M3)는 진행 기록 4단계 17절. 대화형 화면은 `eval/tty/driver.py`(ConPTY)로 띄워 `eval/tty/send.py`로 조작하고, `eval/tty/render.py`로 캡처를 PNG로 만듭니다. 시험 폴더는 `uv run --with reportlab python eval/try_project.py <폴더>`.
   - 4단계 남은 것은 완료 조건 "README만 보고 10분 안에 설치" 하나입니다(저장소 공개 후 마켓플레이스 설치, 사용자). 완료 조건 확인표는 진행 기록 4단계 15절.
 - 각 단계의 완료 조건 확인 결과, 측정표, 실제 Claude Code 실행 로그는 `docs/06_진행기록.md`에 있습니다.
 - 2026-12-21 새 컴퓨터(한국어판 Windows, CP949)로 옮겨 다시 확인했습니다(진행 기록 4단계 13절). Claude Code 2.1.353에서도 훅이 같게 동작하고, CP949에서 한글이 깨지던 문제를 고쳤습니다(D40). 플러그인의 도구 서버 설정은 루트 `.mcp.json`이 아니라 `.claude-plugin/plugin.json`의 `mcpServers`에 있습니다(D41). 루트에 `.mcp.json`을 다시 만들지 않습니다(프로젝트 설정으로도 읽혀 연결이 실패함).
@@ -62,6 +62,7 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
   - D38 상주 프로세스(`daemon.py` + `hooks/client.sh`), D39 자기 보호(`self_protection`), D40 CLI 입출력 UTF-8, D41 플러그인 MCP 설정은 `plugin.json`, D42 지문 고정(`pins.changed`), D43 숫자·true/false 출력은 핸들 없이(무결성 유지, readers만 좁힘)
   - D44 격리 추출은 API 키 없이 로그인한 Claude Code(`claude -p --safe-mode --tools ""`)로. `extract.backend: auto`(전용 키가 있으면 API). Windows `.cmd` 래퍼는 쓰지 않고 실제 `claude.exe`를 찾음
   - D45 오염된 파일 추적(세션 상태 `tainted`, `pending`): 비신뢰·비밀을 읽은 명령이나 오염된 맥락에서 쓴 파일은 라벨을 이어받음. `Read`한 PDF는 `pypdf`로 텍스트를 핸들에
+  - D46 보여 주기 창은 내용을 맨 앞에, 전체는 세션 폴더의 `show-<핸들>.txt`로(Claude Code 확인 창은 앞 3줄만 보임). D47 `claude`는 `CLAUDE_CODE_EXECPATH`부터 찾음
 
 ### 코드 구성
 
@@ -136,7 +137,8 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 - [x] 4d 사용성: 제한된 출력은 바로 보여 주기(D43)
 - [x] API 키 없는 격리 추출(D44, 로그인한 Claude Code)
 - [x] 오염된 파일 추적, PDF 텍스트 핸들(D45)
-- [ ] 대화형 확인 P1~P10(진행 기록 4단계 17.2절, 사용자)
+- [x] 대화형 확인 P1~P6, P9, P10(진행 기록 4단계 17.2절, `eval/tty/`로 실제 화면 조작, 캡처 `docs/captures/2026-12-22-interactive/`)
+- [ ] 대화형 확인 P7(자기 보호 창), P8(서브에이전트 전송 창) (사용자)
 
 ## 아직 정하지 않은 것
 

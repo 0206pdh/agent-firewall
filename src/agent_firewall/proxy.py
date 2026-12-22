@@ -50,7 +50,7 @@ from agent_firewall.handles import FIREWALL_TOOL_NAMES, HandleStore, Resolved, U
 from agent_firewall.i18n import tr
 from agent_firewall.labels import ContextTracker, Integrity, Label, join_all
 from agent_firewall.policy import Action, Decision, block_message
-from agent_firewall.session import session_state
+from agent_firewall.session import safe_id, session_state
 from agent_firewall.upstream import UnknownToolError, Upstreams
 
 ELICIT_KEY = "approval"
@@ -77,17 +77,29 @@ def approval_schema() -> dict[str, Any]:
     }
 
 
-def show_schema() -> dict[str, Any]:
+def show_schema(content: str | None = None) -> dict[str, Any]:
+    """보여 주기 창의 입력 칸. Claude Code는 메시지를 앞의 몇 줄만 보여 주므로 내용을 칸 설명에도 넣습니다."""
+    done = tr("Check when you are done reading.", "다 읽었으면 체크하세요.")
     return {
         "type": "object",
         "properties": {
             "ok": {
                 "type": "boolean",
                 "title": tr("OK", "확인"),
-                "description": tr("Check when you are done reading.", "다 읽었으면 체크하세요."),
+                # 칸 설명은 한 줄로 그려지고 줄바꿈은 깨진 글자로 보이므로 이어 붙입니다.
+                "description": f"{' · '.join(l.strip() for l in content.splitlines() if l.strip())} · {done}" if content else done,
             }
         },
     }
+
+
+def readable(data: Any) -> str:
+    """추출 결과를 사람이 읽기 쉬운 글로. 문자열 필드 하나면 그 글 그대로, 아니면 `필드: 값` 줄."""
+    if isinstance(data, dict):
+        if len(data) == 1 and isinstance(next(iter(data.values())), str):
+            return next(iter(data.values()))
+        return "\n".join(f"{k}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}" for k, v in data.items())
+    return data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
 
 
 def firewall_tools() -> list[Tool]:
@@ -214,6 +226,7 @@ class FirewallProxy:
                 max_input_chars=config.extract.max_input_chars,
             )
         self.session_backed = session_backed
+        self._session_id: str | None = None  # 지금 처리 중인 훅 세션(보여 주기 파일 위치)
         self._session_lock = asyncio.Lock()
         self._known_tools: set[str] = set()
         self._pending: OrderedDict[str, _Pending] = OrderedDict()
@@ -296,6 +309,7 @@ class FirewallProxy:
         """훅과 같은 세션 파일의 맥락 라벨, 핸들, 감사 로그 순번으로 바꿔 처리하고 되돌려 씁니다."""
         with session_state(self.config.state_dir, session_id) as state:
             previous = (self.context.label, self.handles, self.audit.session, self.audit.seq)
+            self._session_id = session_id
             self.context.label = state.context
             self.handles = state.handle_store(self.config.handles.max_items, self.config.handles.max_chars)
             self.audit.use(session_id, state.seq)
@@ -307,6 +321,7 @@ class FirewallProxy:
                 state.seq = self.audit.seq
                 self.context.label, self.handles = previous[0], previous[1]
                 self.audit.use(previous[2], previous[3])
+                self._session_id = None
 
     async def _dispatch(
         self, ctx: ServerRequestContext[None], params: CallToolRequestParams, name: str, arguments: dict[str, Any]
@@ -440,21 +455,21 @@ class FirewallProxy:
 
         if name == SHOW:
             pending = _Pending(name, _args_hash(arguments), "show")
+            # 내용을 맨 앞에 둡니다. Claude Code는 메시지의 앞 몇 줄만 펼쳐 보여 줍니다.
+            text = _clip(handle.text)
             message = tr(
-                f"[agent-firewall] Original content of the {handle.source} result ({handle.name}). The agent cannot see this.\n\n{_clip(handle.text)}",
-                f"[agent-firewall] {handle.source} 결과({handle.name})의 원문입니다. 에이전트에게는 보이지 않습니다.\n\n{_clip(handle.text)}",
-            )
-            return await self._elicit_then_continue(ctx, name, arguments, pending, message, show_schema())
+                f"[agent-firewall] Only you can see this ({handle.name}, {handle.source}); the agent cannot.\n",
+                f"[agent-firewall] 사용자에게만 보입니다({handle.name}, {handle.source}). 에이전트는 못 봅니다.\n",
+            ) + self._full_text_line(handle.name, handle.text) + text
+            return await self._elicit_then_continue(ctx, name, arguments, pending, message, show_schema(text))
         if name == REVEAL:
             pending = _Pending(name, _args_hash(arguments), "reveal")
             message = tr(
                 f"[agent-firewall] The agent wants to see the original content of the {handle.source} result ({handle.name}).\n"
-                "If you allow it, the conversation will count as having seen untrusted data, and every risky action will need approval.\n\n"
-                f"{_clip(handle.text)}",
+                "If you allow it, the conversation will count as having seen untrusted data, and every risky action will need approval.\n",
                 f"[agent-firewall] 에이전트가 {handle.source} 결과({handle.name})의 원문을 보려고 합니다.\n"
-                "허용하면 이후 대화는 신뢰할 수 없는 데이터를 본 것으로 취급되어, 위험한 작업마다 승인이 필요해집니다.\n\n"
-                f"{_clip(handle.text)}",
-            )
+                "허용하면 이후 대화는 신뢰할 수 없는 데이터를 본 것으로 취급되어, 위험한 작업마다 승인이 필요해집니다.\n",
+            ) + self._full_text_line(handle.name, handle.text) + _clip(handle.text)
             return await self._elicit_then_continue(ctx, name, arguments, pending, message, approval_schema())
 
         question, schema = arguments.get("question"), arguments.get("schema")
@@ -498,14 +513,18 @@ class FirewallProxy:
 
         if show_to_user:
             pending = _Pending(name, _args_hash(arguments), "show_extract", extra={"result": result_handle.name})
-            shown_data = _clip(json.dumps(data, ensure_ascii=False, indent=2))
-            message = tr(
-                f"[agent-firewall] What the isolated LLM extracted from the {handle.source} result ({handle.name}). The agent cannot see this.\n"
-                f"Question: {question}\n\n{shown_data}",
-                f"[agent-firewall] {handle.source} 결과({handle.name})에서 격리 LLM이 뽑은 내용입니다. 에이전트에게는 보이지 않습니다.\n"
-                f"질문: {question}\n\n{shown_data}",
+            # 결과를 맨 앞에, 읽기 쉬운 글로 둡니다. 질문은 뒤로(Claude Code는 메시지의 앞 몇 줄만 펼쳐 보여 줌).
+            shown_data = _clip(readable(data))
+            full = tr(f"{readable(data)}\n\nQuestion: {question}", f"{readable(data)}\n\n질문: {question}")
+            message = (
+                tr(
+                    f"[agent-firewall] Only you can see this; the agent cannot. Extracted from {handle.name} ({handle.source}):\n",
+                    f"[agent-firewall] 사용자에게만 보입니다. 에이전트는 못 봅니다. {handle.name}({handle.source})에서 뽑은 내용:\n",
+                )
+                + self._full_text_line(result_handle.name, full)
+                + tr(f"{shown_data}\n\nQuestion: {question}", f"{shown_data}\n\n질문: {question}")
             )
-            return await self._elicit_then_continue(ctx, name, arguments, pending, message, show_schema())
+            return await self._elicit_then_continue(ctx, name, arguments, pending, message, show_schema(shown_data))
 
         rh = result_handle.name
         note = tr(
@@ -524,6 +543,20 @@ class FirewallProxy:
         return _error_result(message)
 
     # --- elicitation: 승인과 사용자 표시 (D14, D22) ---
+
+    def _full_text_line(self, handle_name: str, text: str) -> str:
+        """보여 주기 창의 둘째 줄: 전체 내용을 담은 파일 경로(D46).
+
+        Claude Code는 확인 창 메시지를 앞의 몇 줄만 보여 주고 펼칠 수 없습니다. 그래서 전체를 파일로 남깁니다.
+        파일은 방화벽 상태 폴더에 있어 에이전트가 읽으면 핸들이 되고(D39), 세션이 끝나면 지워집니다(D36).
+        """
+        if not self.session_backed or not self._session_id:
+            return ""
+        folder = self.config.state_dir / "stubs" / safe_id(self._session_id)
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"show-{handle_name.lstrip('$')}.txt"
+        path.write_text(text, encoding="utf-8")
+        return tr(f"Full text: {path}\n", f"전체 내용: {path}\n")
 
     async def _elicit_then_continue(
         self,

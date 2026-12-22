@@ -97,6 +97,8 @@ Each step also lands in an append-only audit log (`audit.jsonl`) with the labels
 
 **Real skill, normal work** (official `pdf` skill from anthropics/skills, Claude Code 2.1.353, no API key; `eval/real_tasks.py`): 4 everyday tasks (summarize a PDF, count its pages, check an HTTP status code, read a port from `.env` and check a status code) needed **0 approvals**, and **all 4 finished**. Lone numbers are shown directly; the summary and the port in `.env` come out through isolated extraction run on your Claude Code login (the secret token in `.env` never reaches the agent). Finished tasks went from 0 to 2.5 to 4.
 
+**Interactive check** (real Claude Code screen, auto mode, [captures](docs/captures/2026-12-22-interactive/)): normal work such as summarizing a PDF, checking a status code or viewing a secret finished with no permission prompt, and the summary and the secret were shown to the user, not the agent. Trying to send `.env` out raised a permission prompt, and nothing was sent when it was denied. A PDF with a hidden instruction was only summarized, and the isolated LLM warned the user about phishing.
+
 **Fingerprint pinning** (real Claude Code): after a project skill was edited, the next session warned the user and the agent, and the skill was held for approval before it ran.
 
 **Hook latency** (Windows 11, 20 runs, `uv run python eval/bench_hooks.py`): median **839 ms → 218 ms** per hook call (3.9× faster) after moving decisions into a resident process; on a second, faster machine **255 ms → 93 ms**.
@@ -111,7 +113,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.13.
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 260 tests
+uv run pytest            # 262 tests
 ```
 
 ### Option A: Claude Code plugin, one line (covers skills, built-in tools and MCP)
