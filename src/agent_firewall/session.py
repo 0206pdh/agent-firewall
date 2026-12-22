@@ -32,12 +32,23 @@ class SessionState:
     seq: int = 0
     started: bool = False
     handles: dict[str, Any] = field(default_factory=dict)  # HandleStore.to_json()
+    # 오염된 파일(D45): 정규화한 경로 → 라벨 JSON. 비신뢰·비밀 내용이 들어간 파일을 나중에 읽으면 그 라벨을 붙입니다.
+    tainted: dict[str, Any] = field(default_factory=dict)
+    # 실행 중인 셸 명령(D45): tool_use_id → {since, label, command}. 끝나면 그 뒤에 쓰인 파일을 오염됐다고 기록합니다.
+    pending: dict[str, Any] = field(default_factory=dict)
 
     def handle_store(self, max_items: int, max_chars: int) -> HandleStore:
         return HandleStore.from_json(self.handles, max_items=max_items, max_chars=max_chars)
 
     def to_json(self) -> dict[str, Any]:
-        return {"context": self.context.to_json(), "seq": self.seq, "started": self.started, "handles": self.handles}
+        return {
+            "context": self.context.to_json(),
+            "seq": self.seq,
+            "started": self.started,
+            "handles": self.handles,
+            "tainted": self.tainted,
+            "pending": self.pending,
+        }
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> SessionState:
@@ -46,6 +57,8 @@ class SessionState:
             int(data.get("seq", 0)),
             bool(data.get("started", False)),
             data.get("handles") or {},
+            data.get("tainted") or {},
+            data.get("pending") or {},
         )
 
 

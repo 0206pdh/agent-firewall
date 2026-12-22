@@ -111,7 +111,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.13.
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 228 tests
+uv run pytest            # 260 tests
 ```
 
 ### Option A: Claude Code plugin, one line (covers skills, built-in tools and MCP)
@@ -137,6 +137,7 @@ To change the policy, run `uv run agent-firewall init` in a clone. It copies the
 The default policy ([`src/agent_firewall/defaults/policy.yaml`](src/agent_firewall/defaults/policy.yaml)):
 
 - Secret files (`.env`, `*.pem`, `~/.ssh`, `~/.aws`, ...) and untrusted data (web, `curl`/`gh` output, MCP results, external documents such as PDFs, Office files and `~/Downloads`) come back as handles. This covers skills too: when a skill extracts a PDF with `pypdf` or `pdftotext`, the text becomes a handle. Output that is just a number or `true`/`false` (an HTTP status code, a page count) is shown directly, since it cannot carry instructions.
+- Files written from external documents or secrets (e.g. `pdftotext doc.pdf out.txt`, `cp .env backup`) inherit the source's label, so reading them later still gives a handle. A file cannot launder where data came from.
 - Egress (`curl`, `wget`, `scp`, `git push`, `gh`, `WebFetch`, `Invoke-WebRequest`, ...) requires approval once the agent has actually seen private data.
 - Local work (`ls`, `pytest`, `Edit`, ...) is not checked.
 - Folder-wide `Grep` skips secret files and tells the agent to `Read` them instead (so they become handles).

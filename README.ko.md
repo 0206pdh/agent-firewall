@@ -111,7 +111,7 @@ agent-firewall은 **모델이 속는다고 가정하고**, 속더라도 피해�
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 테스트 228개
+uv run pytest            # 테스트 260개
 ```
 
 ### 방법 A: Claude Code 플러그인, 한 줄 설치 (스킬, 내장 도구, MCP 모두)
@@ -137,6 +137,7 @@ uv run pytest            # 테스트 228개
 기본 정책([`src/agent_firewall/defaults/policy.yaml`](src/agent_firewall/defaults/policy.yaml))
 
 - 비밀 파일(`.env`, `*.pem`, `~/.ssh`, `~/.aws` 등)과 비신뢰 데이터(웹, `curl`/`gh` 출력, MCP 결과, PDF·Office 문서·`~/Downloads` 같은 외부 문서)는 핸들로 돌려줍니다. 스킬도 마찬가지입니다. 스킬이 `pypdf`나 `pdftotext`로 PDF를 뽑으면 그 텍스트가 핸들이 됩니다. 출력이 숫자 하나나 `true`/`false`뿐이면(HTTP 상태 코드, 쪽수 등) 지시문을 실을 수 없으므로 그대로 보여 줍니다.
+- 외부 문서나 비밀을 거쳐 쓰인 파일(예: `pdftotext 문서.pdf 결과.txt`, `cp .env 백업`)은 출처의 라벨을 이어받아, 나중에 읽어도 핸들이 됩니다. 파일을 거쳐 출처를 세탁할 수 없습니다.
 - 에이전트가 비공개 데이터를 실제로 본 뒤에는, 외부로 보내는 명령(`curl`, `wget`, `scp`, `git push`, `gh`, `WebFetch`, `Invoke-WebRequest` 등)에 승인이 필요합니다.
 - 로컬 작업(`ls`, `pytest`, `Edit` 등)은 검사하지 않습니다.
 - 폴더 전체 `Grep`은 비밀 파일을 빼고 검색하고, 그 파일은 `Read`로 읽으라고 안내합니다(읽으면 핸들이 됨).

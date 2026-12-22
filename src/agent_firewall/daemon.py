@@ -83,12 +83,20 @@ class _Handler(BaseHTTPRequestHandler):
                 command_b64,
                 io.BytesIO(body),
                 out,
+                cwd=_b64url(self.headers.get("X-Cwd-B64", "")) or None,
             )
         else:
             self._reply(404)
             return
         self._reply(200, out.getvalue())
 
+
+
+def _b64url(value: str) -> str:
+    try:
+        return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return ""
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True

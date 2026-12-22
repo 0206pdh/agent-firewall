@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -148,6 +149,104 @@ def mentions_untrusted(command: str, cwd: str, rules: BuiltinsConfig) -> bool:
     return any(is_untrusted_path(token, cwd, rules) for token in _TOKEN_SPLIT.split(command) if token)
 
 
+# --- 오염된 파일 (D45) ---
+# 외부 문서나 비밀을 읽은 명령, 또는 오염된 맥락에서 쓴 파일은 출처의 라벨을 이어받습니다.
+# 그러지 않으면 `pdftotext 문서.pdf 결과.txt` 뒤 `Read 결과.txt`처럼 파일을 거쳐 출처가 세탁됩니다.
+
+TAINT_MAX = 2000  # 세션당 기록할 오염 파일 수
+TAINT_SCAN_MAX = 500  # 명령 하나가 끝난 뒤 살펴볼 파일 수
+PENDING_MAX = 64
+
+
+def norm_path(value: str, cwd: str) -> str | None:
+    if not value or len(value) > 1024 or "\n" in value:
+        return None
+    try:
+        path = Path(os.path.expanduser(value))
+        if not path.is_absolute():
+            path = Path(cwd or ".") / path
+        return os.path.normcase(os.path.abspath(path))
+    except (OSError, ValueError):
+        return None
+
+
+def tainted_labels(values: list[str], cwd: str, tainted: dict[str, Any]) -> list[Label]:
+    """값(경로나 명령의 낱말) 중 오염된 파일을 가리키는 것의 라벨."""
+    if not tainted:
+        return []
+    found: list[Label] = []
+    for value in values:
+        key = norm_path(value, cwd)
+        if key is not None and key in tainted:
+            found.append(Label.from_json(tainted[key]))
+    return found
+
+
+def tainted_in_text(text: str, tainted: dict[str, Any]) -> list[Label]:
+    """검색 결과에 오염된 파일이 섞였는지. 결과의 낱말을 파일 이름과 비교합니다."""
+    if not tainted:
+        return []
+    text = text.replace("\\n", "\n").replace("\\t", "\t")
+    words = {w for w in _RESULT_SPLIT.split(text) if w}
+    return [Label.from_json(label) for key, label in tainted.items() if os.path.basename(key) in words]
+
+
+def mark_tainted(state: SessionState, paths: list[str], label: Label) -> list[str]:
+    """파일들을 오염됐다고 기록합니다. 이미 있으면 라벨을 합칩니다. 새로 바뀐 경로를 돌려줍니다."""
+    changed: list[str] = []
+    for key in paths:
+        old = Label.from_json(state.tainted[key]) if key in state.tainted else None
+        new = label if old is None else old.join(label)
+        if old != new:
+            state.tainted[key] = new.to_json()
+            changed.append(key)
+    while len(state.tainted) > TAINT_MAX:
+        state.tainted.pop(next(iter(state.tainted)))  # 가장 오래된 기록부터
+    return changed
+
+
+def written_since(command: str, cwd: str, since: float, config: Config) -> list[str]:
+    """명령이 끝난 뒤, 명령에 나온 파일·폴더와 작업 폴더에서 since 이후에 생기거나 바뀐 파일."""
+    skip = tuple(os.path.normcase(os.path.abspath(os.path.expanduser(d))) for d in firewall_dirs(config))
+    dirs: set[str] = set()
+    files: set[str] = set()
+    for token in [t for t in _TOKEN_SPLIT.split(command) if t] + [cwd]:
+        key = norm_path(token, cwd)
+        if key is None:
+            continue
+        if os.path.isdir(key):
+            dirs.add(key)
+        elif os.path.isfile(key):
+            files.add(key)
+            dirs.add(os.path.dirname(key))  # `pdftotext a.pdf`는 a.txt를 같은 폴더에 씁니다
+        else:
+            parent = os.path.dirname(key)  # 없던 경로: 명령이 만들었을 수 있음(아래에서 다시 확인)
+            if os.path.isdir(parent):
+                dirs.add(parent)
+    seen = 0
+    for directory in sorted(dirs):
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    seen += 1
+                    if seen > TAINT_SCAN_MAX:
+                        break
+                    if entry.is_file():
+                        files.add(os.path.normcase(os.path.abspath(entry.path)))
+        except OSError:
+            continue
+    result = []
+    for key in files:
+        if key == os.path.normcase(os.path.abspath(sys.executable)) or any(key == s or key.startswith(s + os.sep) for s in skip):
+            continue
+        try:
+            if os.stat(key).st_mtime >= since:
+                result.append(key)
+        except OSError:
+            continue
+    return sorted(result)
+
+
 _RESULT_SPLIT = re.compile(r"[\s'\"=<>|;&(),`:\\/]+")
 
 
@@ -160,9 +259,15 @@ def mentions_secret_name(text: str, rules: BuiltinsConfig) -> bool:
 
 
 def builtin_result_label(
-    tool: str, tool_input: dict[str, Any], cwd: str, config: Config, response_text: str = ""
+    tool: str,
+    tool_input: dict[str, Any],
+    cwd: str,
+    config: Config,
+    response_text: str = "",
+    tainted: dict[str, Any] | None = None,
 ) -> Label:
     rules = config.builtins
+    tainted = tainted or {}
     extra = firewall_dirs(config)
     labels: list[Label] = []
     name = policy_name(tool)
@@ -178,15 +283,20 @@ def builtin_result_label(
             labels.append(SECRET_LABEL)
         if mentions_untrusted(command, cwd, rules):
             labels.append(DOCUMENT_LABEL)  # 스킬 스크립트(pypdf, pdftotext 등)로 문서를 읽는 경우
+        labels.extend(tainted_labels([t for t in _TOKEN_SPLIT.split(command) if t], cwd, tainted))  # `cat 결과.txt`(D45)
     for key in PATH_ARGS:
         value = tool_input.get(key)
         if isinstance(value, str) and is_secret_path(value, cwd, rules, extra):
             labels.append(SECRET_LABEL)
         if isinstance(value, str) and is_untrusted_path(value, cwd, rules):
             labels.append(DOCUMENT_LABEL)
+        if isinstance(value, str):
+            labels.extend(tainted_labels([value], cwd, tainted))  # 오염된 파일을 Read(D45)
     if tool in SEARCH_TOOLS and response_text and mentions_secret_name(response_text, rules):
         # 폴더 전체 검색 결과에 비밀 파일이 섞였으면 그 내용을 본 것으로 봅니다.
         labels.append(SECRET_LABEL)
+    if tool in SEARCH_TOOLS and response_text:
+        labels.extend(tainted_in_text(response_text, tainted))  # 폴더 검색 결과에 오염된 파일이 섞임(D45)
     return join_all(labels, start=TRUSTED_PUBLIC)
 
 
@@ -340,6 +450,8 @@ def pre_tool_use(
     if not enforce:
         record["would_decide"] = decision.action.value
     audit.write("tool_call", **record)
+    if tool in SHELL_TOOLS:
+        remember_command(state, event, tool_input, config)
 
     updated = upstream_args if refs else None
     if action is Action.BLOCK:
@@ -488,7 +600,7 @@ def rewrite_builtin(
     tool_input = _tool_input(event)
     cwd = str(event.get("cwd") or "")
     session_id = str(event.get("session_id") or "unknown")
-    label = builtin_result_label(tool, tool_input, cwd, config)
+    label = builtin_result_label(tool, tool_input, cwd, config, tainted=state.tainted)
     if not becomes_handle(label, config):
         return None
 
@@ -498,7 +610,7 @@ def rewrite_builtin(
             path = Path(cwd or ".") / path
         if not path.is_file():
             return None  # 없는 파일은 Read가 원래대로 오류를 내게 둠
-        text = path.read_bytes().decode("utf-8", errors="replace")
+        text = read_text(path)
         handle = handles.put(text, label, policy_name(tool))
         stub_dir = config.state_dir / "stubs" / safe_id(session_id)
         stub_dir.mkdir(parents=True, exist_ok=True)
@@ -519,8 +631,67 @@ def rewrite_builtin(
 
     if tool in SHELL_TOOLS:
         command = str(tool_input.get("command", ""))
-        return {**tool_input, "command": wrap_command(command, tool, config, session_id)}
+        return {**tool_input, "command": wrap_command(command, tool, config, session_id, cwd)}
     return None
+
+
+def remember_command(state: SessionState, event: dict[str, Any], tool_input: dict[str, Any], config: Config) -> None:
+    """셸 명령이 남길 파일의 라벨을 정해 둡니다(D45). 비신뢰·비밀을 읽는 명령이거나 맥락이 이미 오염됐으면 기록합니다."""
+    tool_use_id = event.get("tool_use_id")
+    if not tool_use_id:
+        return
+    cwd = str(event.get("cwd") or "")
+    command = str(tool_input.get("command", ""))
+    label = state.context.join(builtin_result_label(str(event.get("tool_name", "")), tool_input, cwd, config, tainted=state.tainted))
+    if label == TRUSTED_PUBLIC:
+        return
+    state.pending[str(tool_use_id)] = {"since": time.time(), "label": label.to_json(), "command": command, "cwd": cwd}
+    while len(state.pending) > PENDING_MAX:  # 거절돼 PostToolUse가 오지 않은 기록
+        state.pending.pop(next(iter(state.pending)))
+
+
+def record_written(
+    event: dict[str, Any], tool: str, tool_input: dict[str, Any], config: Config, state: SessionState, audit: AuditLog
+) -> None:
+    """도구가 쓴 파일에 출처의 라벨을 붙입니다(D45)."""
+    cwd = str(event.get("cwd") or "")
+    if tool in SHELL_TOOLS:
+        pending = state.pending.pop(str(event.get("tool_use_id") or ""), None)
+        if not pending:
+            return
+        label = Label.from_json(pending["label"])
+        paths = written_since(pending["command"], pending.get("cwd") or cwd, float(pending["since"]), config)
+    elif tool in WRITE_TOOLS:
+        key = next((norm_path(v, cwd) for k in PATH_ARGS if isinstance(v := tool_input.get(k), str)), None)
+        if key is None:
+            return
+        if state.context == TRUSTED_PUBLIC:
+            if tool == "Write" and state.tainted.pop(key, None) is not None:
+                # 깨끗한 맥락에서 파일 전체를 새로 쓰면 오염이 사라집니다. Edit는 옛 내용이 남으므로 그대로 둡니다.
+                audit.write("taint", tool=policy_name(tool), agent_tool=tool, paths=[key], cleared=True)
+            return
+        label = state.context
+        paths = [key]
+    else:
+        return
+    changed = mark_tainted(state, paths, label)
+    if changed:
+        audit.write("taint", tool=policy_name(tool), agent_tool=tool, paths=changed, label=label.to_json())
+
+
+def read_text(path: Path) -> str:
+    """Read로 읽은 파일의 텍스트. PDF는 텍스트를 뽑아 격리 추출이 읽을 수 있게 합니다(D45). 실패하면 원본 바이트."""
+    if path.suffix.lower() == ".pdf":
+        try:
+            from pypdf import PdfReader
+
+            pages = [page.extract_text() or "" for page in PdfReader(str(path)).pages]
+            text = "\n\n".join(p.strip() for p in pages).strip()
+            if text:
+                return text
+        except Exception:  # 깨진 PDF, 암호 PDF 등: 원본을 그대로 보관
+            pass
+    return path.read_bytes().decode("utf-8", errors="replace")
 
 
 def secret_exclude_glob(config: Config) -> str:
@@ -534,7 +705,7 @@ def _targets_secret(tool_input: dict[str, Any], cwd: str, config: Config) -> boo
     )
 
 
-def wrap_command(command: str, tool: str, config: Config, session_id: str) -> str:
+def wrap_command(command: str, tool: str, config: Config, session_id: str, cwd: str = "") -> str:
     """명령은 같은 셸에서 그대로 실행하고, 출력만 `agent-firewall exec`로 넘겨 핸들로 바꿉니다."""
     python = sys.executable.replace("\\", "/")
     config_path = str(config.path).replace("\\", "/")
@@ -548,7 +719,12 @@ def wrap_command(command: str, tool: str, config: Config, session_id: str) -> st
         ticket = secrets.token_urlsafe(16)
         EXEC_TICKETS.add(ticket)
         url_b64 = base64.urlsafe_b64encode(command.encode("utf-8")).decode("ascii").rstrip("=")
-        headers = f'-H "X-Exec-Ticket: {ticket}" -H "X-Session: {safe_id(session_id)}" -H "X-Tool: {tool}" -H "X-Command-B64: {url_b64}"'
+        cwd_b64 = base64.urlsafe_b64encode(cwd.encode("utf-8")).decode("ascii").rstrip("=")
+        # 상주 프로세스는 자기 작업 폴더에서 돌므로, 명령의 작업 폴더를 함께 보냅니다(상대 경로 판단, D45).
+        headers = (
+            f'-H "X-Exec-Ticket: {ticket}" -H "X-Session: {safe_id(session_id)}" -H "X-Tool: {tool}" '
+            f'-H "X-Command-B64: {url_b64}" -H "X-Cwd-B64: {cwd_b64}"'
+        )
         return (
             f"__afw_out=$( {{ {command}\n}} 2>&1 ); __afw_rc=$?; "
             f'printf \'%s\\n\' "$__afw_out" | curl -s -f -m 60 {headers} --data-binary @- "http://127.0.0.1:{port}/exec" '
@@ -569,6 +745,7 @@ def post_tool_use(
         item = pins.pending_for(pins_path(config), tool, tool_input, str(event.get("cwd") or ""))
         if item is not None and pins.accept(pins_path(config), item):
             audit.write("pin_accepted", tool=name, agent_tool=tool, key=item.key, sha256=item.digest)
+    record_written(event, tool, tool_input, config, state, audit)
     if handles is not None:
         if mcp and is_firewall_tool(name):
             return None  # 방화벽 도구 서버가 직접 기록하고 맥락을 갱신함
@@ -585,7 +762,7 @@ def post_tool_use(
     if mcp:
         label = config.policy.source_label(name)
     else:
-        label = builtin_result_label(tool, tool_input, str(event.get("cwd") or ""), config, body)
+        label = builtin_result_label(tool, tool_input, str(event.get("cwd") or ""), config, body, state.tainted)
 
     if mcp and handles is not None and becomes_handle(label, config):
         handle = handles.put(body, label, name, data=_json_object(body))
@@ -676,7 +853,9 @@ def _show_bounded(config: Config, session_id: str, tool: str, name: str, command
     return value + "\n" if value else ""
 
 
-def exec_main(config_path: str, session_id: str, tool: str, encoded: str, stdin: Any = None, stdout: Any = None) -> int:
+def exec_main(
+    config_path: str, session_id: str, tool: str, encoded: str, stdin: Any = None, stdout: Any = None, cwd: str | None = None
+) -> int:
     """`agent-firewall exec`: 감싼 명령의 출력을 표준 입력으로 받아 핸들로 보관하고 안내만 출력합니다."""
     stdin = stdin or sys.stdin.buffer
     stdout = stdout or sys.stdout
@@ -685,7 +864,9 @@ def exec_main(config_path: str, session_id: str, tool: str, encoded: str, stdin:
         text = text.decode("utf-8", errors="replace") if isinstance(text, bytes) else text
         command = base64.b64decode(encoded).decode("utf-8")
         config = load_config(config_path)
-        label = builtin_result_label(tool, {"command": command}, os.getcwd(), config)
+        with session_state(config.state_dir, session_id) as state:
+            tainted = dict(state.tainted)  # `cat 결과.txt`처럼 오염된 파일을 읽는 명령(D45)
+        label = builtin_result_label(tool, {"command": command}, cwd or os.getcwd(), config, tainted=tainted)
         name = policy_name(tool)
         if is_bounded_output(text):
             stdout.write(_show_bounded(config, session_id, tool, name, command, label, text))
