@@ -19,4 +19,5 @@ handles:
   enabled: true
 
 extract:
-  model: claude-opus-5-5                  # key: AGENT_FIREWALL_ANTHROPIC_API_KEY
+  backend: auto                           # auto: API if AGENT_FIREWALL_ANTHROPIC_API_KEY is set, else your Claude Code login (no key needed)
+  model: claude-opus-5-5

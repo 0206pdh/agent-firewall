@@ -58,6 +58,7 @@ class HandlesConfig:
 
 @dataclass(frozen=True)
 class ExtractConfig:
+    backend: str = "auto"  # D44: auto, api, claude-code
     model: str = "claude-opus-5-5"  # D21
     max_tokens: int = 16000
     effort: str | None = None
@@ -66,6 +67,7 @@ class ExtractConfig:
 
 
 _EFFORTS = ("low", "medium", "high", "xhigh", "max")
+_BACKENDS = ("auto", "api", "claude-code")
 
 # 내장 도구 규칙의 기본값 (D27). 명령은 첫 단어(또는 첫 두 단어)로 비교합니다.
 DEFAULT_FETCH_COMMANDS = (
@@ -238,7 +240,11 @@ def _parse_handles(data: Any) -> HandlesConfig:
 
 def _parse_extract(data: Any) -> ExtractConfig:
     extract = _mapping(data, "extract")
-    _check_keys(extract, "extract", optional={"model", "max_tokens", "effort", "bounded_string_max", "max_input_chars"})
+    _check_keys(extract, "extract", optional={"backend", "model", "max_tokens", "effort", "bounded_string_max", "max_input_chars"})
+    backend = extract.get("backend", ExtractConfig.backend)
+    if backend not in _BACKENDS:
+        backends = ', '.join(_BACKENDS)
+        raise ConfigError(tr(f"extract.backend must be one of {backends}: {backend!r}", f"extract.backend는 {backends} 중 하나여야 합니다: {backend!r}"))
     model = extract.get("model", ExtractConfig.model)
     if not isinstance(model, str) or not model:
         raise ConfigError(tr("extract.model must be a non-empty string.", "extract.model은 비어 있지 않은 문자열이어야 합니다."))
@@ -247,6 +253,7 @@ def _parse_extract(data: Any) -> ExtractConfig:
         efforts = ', '.join(_EFFORTS)
         raise ConfigError(tr(f"extract.effort must be one of {efforts}: {effort!r}", f"extract.effort는 {efforts} 중 하나여야 합니다: {effort!r}"))
     return ExtractConfig(
+        backend=backend,
         model=model,
         max_tokens=_positive_int(extract, "max_tokens", 16000, "extract"),
         effort=effort,

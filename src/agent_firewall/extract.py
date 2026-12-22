@@ -6,9 +6,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import shutil
+import tempfile
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any, Protocol
 
 from agent_firewall.i18n import tr
@@ -243,3 +247,130 @@ class AnthropicExtractor:
             return json.loads(text)
         except json.JSONDecodeError:
             raise ExtractionError(tr("The isolated LLM result is not JSON.", "격리 LLM의 결과가 JSON이 아닙니다.")) from None
+
+
+# 격리 LLM을 Claude Code(`claude -p`)로 돌릴 때 쓰는 옵션 (D44).
+# --safe-mode: 설치된 플러그인, 훅, MCP 서버, CLAUDE.md, 스킬을 끕니다. 로그인은 그대로 씁니다(--bare는 OAuth를 읽지 않음).
+# --tools "": 내장 도구를 모두 끕니다. --strict-mcp-config: --mcp-config로 준 서버만(없음) 씁니다.
+CLAUDE_CODE_FLAGS = (
+    "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
+    "--no-session-persistence", "--output-format", "json",
+)
+
+
+def find_claude() -> str | None:
+    """`claude` 실행 파일을 찾습니다. Windows의 .cmd/.bat 래퍼는 실제 실행 파일로 바꿉니다.
+
+    .cmd에 인자를 넘기면 cmd.exe가 인자를 다시 해석하므로(BatBadBut), 에이전트가 정한 스키마를 넘길 수 없습니다.
+    실제 실행 파일을 못 찾으면 None입니다.
+    """
+    found = shutil.which("claude")
+    if found is None:
+        return None
+    path = Path(found)
+    if path.suffix.lower() not in (".cmd", ".bat"):
+        return str(path)
+    exe = path.parent / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"
+    return str(exe) if exe.is_file() else None
+
+
+class ClaudeCodeExtractor:
+    """사용자가 로그인한 Claude Code(`claude -p`)로 추출합니다. API 키가 따로 필요 없습니다(D44).
+
+    도구, 플러그인, 훅, MCP 서버를 모두 끈 채 빈 임시 폴더에서 돌리고, `--json-schema`로 출력 형식을 강제합니다.
+    문서와 질문은 stdin으로 넣습니다(명령줄 길이 제한과 인자 해석 문제를 피함).
+    """
+
+    def __init__(
+        self,
+        model: str,
+        *,
+        effort: str | None = None,
+        max_input_chars: int = 200_000,
+        command: list[str] | None = None,
+        timeout: float = 300.0,
+    ):
+        self.model = model
+        self.effort = effort
+        self.max_input_chars = max_input_chars
+        self.command = command  # 테스트용. 없으면 find_claude()
+        self.timeout = timeout
+
+    async def extract(self, document: str, question: str, schema: dict[str, Any]) -> Any:
+        if len(document) > self.max_input_chars:
+            raise ExtractionError(
+                tr(
+                    f"The document is too long ({len(document)} chars, limit {self.max_input_chars}).",
+                    f"문서가 너무 깁니다({len(document)}자, 한도 {self.max_input_chars}자).",
+                )
+            )
+        command = self.command
+        if command is None:
+            exe = find_claude()
+            if exe is None:
+                raise ExtractionError(
+                    tr(
+                        f"Claude Code (claude) was not found, so isolated extraction cannot run. Install Claude Code or set {API_KEY_ENV}.",
+                        f"Claude Code(claude)를 찾지 못해 격리 추출을 할 수 없습니다. Claude Code를 설치하거나 {API_KEY_ENV}를 설정하세요.",
+                    )
+                )
+            command = [exe]
+        args = [
+            *command, *CLAUDE_CODE_FLAGS,
+            "--model", self.model,
+            "--system-prompt", SYSTEM_PROMPT,
+            "--json-schema", json.dumps(api_schema(schema), ensure_ascii=False),
+        ]
+        if self.effort:
+            args += ["--effort", self.effort]
+        prompt = f"<question>\n{question}\n</question>\n\n<document>\n{document}\n</document>"
+
+        with tempfile.TemporaryDirectory(prefix="agent-firewall-extract-") as cwd:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *args, cwd=cwd,
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                )
+            except OSError:
+                raise ExtractionError(tr("Could not start Claude Code (claude).", "Claude Code(claude)를 실행하지 못했습니다.")) from None
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(prompt.encode("utf-8")), self.timeout)
+            except TimeoutError:
+                proc.kill()
+                await proc.wait()
+                raise ExtractionError(
+                    tr(f"The isolated LLM did not answer within {self.timeout:.0f} seconds.", f"격리 LLM이 {self.timeout:.0f}초 안에 답하지 않았습니다.")
+                ) from None
+
+        try:
+            result = json.loads(stdout.decode("utf-8", errors="replace"))
+        except json.JSONDecodeError:
+            detail = (stderr or stdout).decode("utf-8", errors="replace").strip()[:300]
+            raise ExtractionError(
+                tr(f"Claude Code failed (exit {proc.returncode}): {detail}", f"Claude Code 실행이 실패했습니다(종료 코드 {proc.returncode}): {detail}")
+            ) from None
+        if not isinstance(result, dict):
+            raise ExtractionError(tr("Claude Code returned an unexpected result.", "Claude Code가 예상과 다른 결과를 돌려줬습니다."))
+        if result.get("is_error") or proc.returncode != 0:
+            detail = str(result.get("result") or result.get("subtype") or "")[:300]
+            raise ExtractionError(tr(f"Claude Code reported an error: {detail}", f"Claude Code가 오류를 알렸습니다: {detail}"))
+        if result.get("stop_reason") == "refusal":
+            raise ExtractionError(tr("The isolated LLM refused this request.", "격리 LLM이 이 요청을 거절했습니다."))
+        if "structured_output" not in result:
+            raise ExtractionError(tr("The isolated LLM returned no result.", "격리 LLM이 결과를 돌려주지 않았습니다."))
+        return result["structured_output"]
+
+
+def make_extractor(
+    backend: str, model: str, *, max_tokens: int = 16000, effort: str | None = None, max_input_chars: int = 200_000
+) -> Extractor:
+    """설정의 extract.backend로 추출기를 고릅니다(D44).
+
+    auto: 방화벽 전용 키(AGENT_FIREWALL_ANTHROPIC_API_KEY)가 있으면 API, 없고 Claude Code가 있으면 Claude Code, 둘 다 없으면 API
+    (API는 ANTHROPIC_API_KEY나 `ant auth login`도 읽습니다).
+    """
+    if backend == "auto":
+        backend = "api" if os.environ.get(API_KEY_ENV) or find_claude() is None else "claude-code"
+    if backend == "claude-code":
+        return ClaudeCodeExtractor(model, effort=effort, max_input_chars=max_input_chars)
+    return AnthropicExtractor(model, max_tokens=max_tokens, effort=effort, max_input_chars=max_input_chars)
