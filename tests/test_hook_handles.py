@@ -289,3 +289,29 @@ def test_stale_sessions_are_removed(handle_session):
     os.utime(old, (0, 0))
     assert remove_stale_sessions(config.state_dir) == 1
     assert not old.exists() and (config.state_dir / f"{s.session_id}.json").exists()
+
+
+def test_show_dialog_puts_content_first_and_writes_full_text_file(handle_session):
+    """Claude Code의 확인 창은 메시지 앞 몇 줄만 보여 줍니다(D46). 내용을 앞에 두고, 전체는 방화벽 폴더의 파일로 남깁니다."""
+    from agent_firewall.proxy import readable, show_schema
+
+    s = handle_session
+    s.pre("Read", {"file_path": ".env"})
+    proxy = FirewallProxy(load_config(s.config_path), extractor=CallableExtractor(lambda *_: {}), session_backed=True)
+    with proxy._session_scope(s.session_id):
+        line = proxy._full_text_line("$h1", "PORT=8080\nAPI_KEY=sk-secret-123\n")
+    path = line.split(": ", 1)[1].strip()
+    assert line.startswith("전체 내용: ") and "stubs" in path and path.endswith("show-h1.txt")
+    assert "sk-secret-123" in open(path, encoding="utf-8").read()
+    # 방화벽 폴더의 파일이라 에이전트가 Read하면 핸들이 됨(D39)
+    decision = s.pre("Read", {"file_path": path})
+    assert "sk-secret" not in open(updated(decision)["file_path"], encoding="utf-8").read()
+    # 세션이 끝나면 지워짐(D36)
+    hooks.end_session(load_config(s.config_path), s.session_id, "exit")
+    assert not os.path.exists(path)
+    # 세션이 없는 프록시 모드는 파일을 만들지 않음
+    assert FirewallProxy(load_config(s.config_path), extractor=CallableExtractor(lambda *_: {}))._full_text_line("$h1", "x") == ""
+    # 결과는 읽기 쉬운 글로, 칸 설명은 한 줄로
+    assert readable({"summary": "첫 줄\n둘째 줄"}) == "첫 줄\n둘째 줄"
+    assert readable({"date": "2026-12-18", "n": 3}) == "date: 2026-12-18\nn: 3"
+    assert "\n" not in show_schema("첫 줄\n둘째 줄")["properties"]["ok"]["description"]

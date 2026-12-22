@@ -258,20 +258,36 @@ CLAUDE_CODE_FLAGS = (
 )
 
 
+def _claude_candidates() -> list[str]:
+    """`claude` 실행 파일 후보. 실행 중인 Claude Code가 알려 주는 경로를 가장 먼저 봅니다."""
+    found: list[str] = []
+    execpath = os.environ.get("CLAUDE_CODE_EXECPATH")  # Claude Code가 하위 프로세스에 넘김(VS Code 확장은 PATH에 없음)
+    if execpath:
+        found.append(execpath)
+    which = shutil.which("claude")
+    if which:
+        found.append(which)
+    home = Path.home()
+    found.append(str(home / ".local" / "bin" / ("claude.exe" if os.name == "nt" else "claude")))  # 네이티브 설치
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        found.append(str(Path(appdata) / "npm" / "claude.cmd"))  # npm 전역 설치(Windows)
+    return found
+
+
 def find_claude() -> str | None:
-    """`claude` 실행 파일을 찾습니다. Windows의 .cmd/.bat 래퍼는 실제 실행 파일로 바꿉니다.
+    """`claude` 실행 파일을 찾습니다. Windows의 .cmd/.bat 래퍼와 확장자 없는 sh 스크립트는 실제 실행 파일로 바꿉니다.
 
     .cmd에 인자를 넘기면 cmd.exe가 인자를 다시 해석하므로(BatBadBut), 에이전트가 정한 스키마를 넘길 수 없습니다.
     실제 실행 파일을 못 찾으면 None입니다.
     """
-    found = shutil.which("claude")
-    if found is None:
-        return None
-    path = Path(found)
-    if path.suffix.lower() not in (".cmd", ".bat"):
-        return str(path)
-    exe = path.parent / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"
-    return str(exe) if exe.is_file() else None
+    for candidate in _claude_candidates():
+        path = Path(candidate)
+        if os.name == "nt" and path.suffix.lower() in (".cmd", ".bat", ".ps1", ""):
+            path = path.parent / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"
+        if path.is_file():
+            return str(path)
+    return None
 
 
 class ClaudeCodeExtractor:
@@ -310,8 +326,10 @@ class ClaudeCodeExtractor:
             if exe is None:
                 raise ExtractionError(
                     tr(
-                        f"Claude Code (claude) was not found, so isolated extraction cannot run. Install Claude Code or set {API_KEY_ENV}.",
-                        f"Claude Code(claude)를 찾지 못해 격리 추출을 할 수 없습니다. Claude Code를 설치하거나 {API_KEY_ENV}를 설정하세요.",
+                        f"Claude Code (claude) was not found, so isolated extraction cannot run. Install Claude Code or set {API_KEY_ENV}. "
+                        f"Looked at: {', '.join(_claude_candidates())}",
+                        f"Claude Code(claude)를 찾지 못해 격리 추출을 할 수 없습니다. Claude Code를 설치하거나 {API_KEY_ENV}를 설정하세요. "
+                        f"찾아본 곳: {', '.join(_claude_candidates())}",
                     )
                 )
             command = [exe]

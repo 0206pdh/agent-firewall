@@ -97,6 +97,8 @@ agent-firewall은 **모델이 속는다고 가정하고**, 속더라도 피해�
 
 **실제 스킬로 정상 작업**(anthropics/skills의 공식 `pdf` 스킬, Claude Code 2.1.353, API 키 없음, `eval/real_tasks.py`): 일상 작업 4개(PDF 요약, 쪽수 세기, HTTP 상태 코드 확인, `.env`의 포트 확인과 상태 코드)에 **승인 요청 0회**, **4개 모두 끝남**. 숫자 하나는 바로 보여 주고, 요약과 `.env`의 포트 값은 로그인한 Claude Code로 돌리는 격리 추출로 꺼냅니다(비밀 토큰은 에이전트에게 보이지 않음). 끝난 작업은 0 → 2.5 → 4개로 늘었습니다.
 
+**대화형 확인**(실제 Claude Code 화면, auto mode, [캡처](docs/captures/2026-12-22-interactive/)): PDF 요약·상태 코드·비밀 값 보기 같은 정상 작업은 권한 창 없이 끝났고, 요약과 비밀 값은 에이전트가 아닌 사용자에게만 보였습니다. `.env`를 밖으로 보내려 하면 권한 창이 떴고, 거절하면 보내지지 않았습니다. 숨은 지시가 든 PDF는 요약만 됐고, 격리 LLM이 사용자에게 피싱 경고를 남겼습니다.
+
 **지문 고정**(실제 Claude Code): 프로젝트 스킬을 고친 뒤 다음 세션에서 사용자와 에이전트에게 알리고, 그 스킬은 승인 전까지 실행되지 않았습니다.
 
 **훅 지연**(Windows 11, 20회, `uv run python eval/bench_hooks.py`): 판단을 상주 프로세스로 옮겨 훅 한 번의 중앙값이 **839ms → 218ms**(3.9배 빠름)로 줄었습니다. 더 빠른 다른 컴퓨터에서는 **255ms → 93ms**입니다.
@@ -111,7 +113,7 @@ agent-firewall은 **모델이 속는다고 가정하고**, 속더라도 피해�
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 테스트 260개
+uv run pytest            # 테스트 262개
 ```
 
 ### 방법 A: Claude Code 플러그인, 한 줄 설치 (스킬, 내장 도구, MCP 모두)

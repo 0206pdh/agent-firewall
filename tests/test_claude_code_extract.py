@@ -1,6 +1,7 @@
 """Claude Code(`claude -p`)로 하는 격리 추출(D44). 가짜 claude 스크립트로 옵션, 입력, 오류 처리를 확인합니다."""
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -28,6 +29,15 @@ sys.exit(int(os.environ.get("FAKE_CLAUDE_EXIT", "0")))
 """
 
 SCHEMA = {"type": "object", "properties": {"date": {"type": "string", "format": "date"}}}
+
+
+@pytest.fixture
+def no_claude(monkeypatch, tmp_path):
+    """이 테스트를 돌리는 컴퓨터의 claude 설치를 보지 않게 합니다."""
+    monkeypatch.delenv("CLAUDE_CODE_EXECPATH", raising=False)
+    monkeypatch.delenv("APPDATA", raising=False)
+    monkeypatch.setattr(extract.Path, "home", lambda: tmp_path / "home")
+    monkeypatch.setattr(extract.shutil, "which", lambda _: None)
 
 
 @pytest.fixture(autouse=True)
@@ -103,13 +113,12 @@ async def test_errors_become_extraction_errors(fake, out, exit_code, message):
         ("[1]", 0),
     ],
 )
-async def test_errors_in_english_have_no_korean(fake, out, exit_code, monkeypatch):
+async def test_errors_in_english_have_no_korean(fake, out, exit_code, no_claude):
     """메시지는 두 언어(D30). 영어 설정이면 한글이 섞이지 않습니다."""
     set_language("en")
     with pytest.raises(ExtractionError) as err:
         await fake(out, exit_code).extract("doc", "q", SCHEMA)
     assert not re.search("[가-힣]", str(err.value))
-    monkeypatch.setattr(extract.shutil, "which", lambda _: None)
     with pytest.raises(ExtractionError, match="was not found") as err:
         await ClaudeCodeExtractor("m").extract("doc", "q", SCHEMA)
     assert not re.search("[가-힣]", str(err.value))
@@ -130,13 +139,13 @@ async def test_timeout_kills_the_process(tmp_path):
         await ex.extract("doc", "q", SCHEMA)
 
 
-async def test_missing_claude_is_reported(monkeypatch):
-    monkeypatch.setattr(extract.shutil, "which", lambda _: None)
-    with pytest.raises(ExtractionError, match="찾지 못해"):
+async def test_missing_claude_is_reported(no_claude):
+    with pytest.raises(ExtractionError, match="찾지 못해.*찾아본 곳"):
         await ClaudeCodeExtractor("m").extract("doc", "q", SCHEMA)
 
 
-def test_find_claude_resolves_windows_wrapper(tmp_path, monkeypatch):
+@pytest.mark.skipif(os.name != "nt", reason="Windows의 .cmd 래퍼")
+def test_find_claude_resolves_windows_wrapper(tmp_path, monkeypatch, no_claude):
     """npm의 claude.cmd에는 인자를 넘기지 않습니다(cmd.exe가 다시 해석함). 실제 claude.exe로 바꿉니다."""
     wrapper = tmp_path / "claude.CMD"
     wrapper.write_text("@echo off", encoding="utf-8")
@@ -147,6 +156,7 @@ def test_find_claude_resolves_windows_wrapper(tmp_path, monkeypatch):
     exe.write_bytes(b"")
     assert find_claude() == str(exe)
     native = tmp_path / "claude.exe"
+    native.write_bytes(b"")
     monkeypatch.setattr(extract.shutil, "which", lambda _: str(native))
     assert find_claude() == str(native)
 
@@ -171,3 +181,14 @@ def test_backend_config(tmp_path):
     assert parse(with_(extract={"backend": "claude-code"})).extract.backend == "claude-code"
     with pytest.raises(ConfigError, match="backend"):
         parse(with_(extract={"backend": "openai"}))
+
+
+def test_find_claude_prefers_running_claude_code(tmp_path, monkeypatch, no_claude):
+    """VS Code 확장처럼 PATH에 claude가 없어도, Claude Code가 넘겨 주는 자기 경로를 씁니다."""
+    exe = tmp_path / "ext" / "claude.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"")
+    monkeypatch.setenv("CLAUDE_CODE_EXECPATH", str(exe))
+    assert find_claude() == str(exe)
+    monkeypatch.setenv("CLAUDE_CODE_EXECPATH", str(tmp_path / "gone.exe"))  # 없는 경로면 다음 후보
+    assert find_claude() is None
