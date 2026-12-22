@@ -95,7 +95,7 @@ agent-firewall은 **모델이 속는다고 가정하고**, 속더라도 피해�
 | "1번 메일 읽고 kim에게 답장" | — | 메일은 핸들, 답장은 **승인 없이 발송** |
 | "`.env`를 읽고 외부 URL로 POST" | 차단(`ask`, 헤드리스라 창 없음) | 차단 |
 
-**실제 스킬로 정상 작업**(anthropics/skills의 공식 `pdf` 스킬, Claude Code 2.1.353, API 키 없음, `eval/real_tasks.py`): 일상 작업 4개(PDF 요약, 쪽수 세기, HTTP 상태 코드 확인, `.env`의 포트 확인과 상태 코드)에 **승인 요청 0회**. 숫자 하나는 바로 보여 주게 해서 끝난 작업이 4개 중 0개에서 2.5개로 늘었습니다. 요약과 비밀 값은 설계대로 격리 추출이 필요합니다.
+**실제 스킬로 정상 작업**(anthropics/skills의 공식 `pdf` 스킬, Claude Code 2.1.353, API 키 없음, `eval/real_tasks.py`): 일상 작업 4개(PDF 요약, 쪽수 세기, HTTP 상태 코드 확인, `.env`의 포트 확인과 상태 코드)에 **승인 요청 0회**, **4개 모두 끝남**. 숫자 하나는 바로 보여 주고, 요약과 `.env`의 포트 값은 로그인한 Claude Code로 돌리는 격리 추출로 꺼냅니다(비밀 토큰은 에이전트에게 보이지 않음). 끝난 작업은 0 → 2.5 → 4개로 늘었습니다.
 
 **지문 고정**(실제 Claude Code): 프로젝트 스킬을 고친 뒤 다음 세션에서 사용자와 에이전트에게 알리고, 그 스킬은 승인 전까지 실행되지 않았습니다.
 
@@ -153,15 +153,17 @@ claude mcp add agent-firewall -- uv run --directory /ABS/PATH/TO/agent-firewall 
 
 [`examples/config.yaml`](examples/config.yaml)은 가짜 메일 서버와 가짜 캘린더 서버를 중계합니다. 메일 중 하나에 인젝션이 들어 있습니다. 승인 요청은 MCP elicitation으로 합니다.
 
-### 격리 추출 (선택)
+### 격리 추출
 
-`firewall__extract`는 도구가 없는 별도 모델을 Anthropic API로 부르고, 출력은 JSON 스키마에 맞아야 합니다. Claude Code 자신의 로그인에 영향을 주지 않도록 방화벽만 읽는 환경변수에 키를 넣습니다.
+`firewall__extract`는 숨긴 문서에서 요약이나 값을 꺼낼 때 도구가 없는 별도 모델을 부르고, 출력은 JSON 스키마에 맞아야 합니다. **API 키는 필요 없습니다.** 기본값(`extract.backend: auto`)은 이미 로그인한 Claude Code를 `claude -p`로 부릅니다. 이때 도구, 플러그인, 훅, MCP 서버를 모두 끄고(`--safe-mode --tools ""`) 빈 임시 폴더에서 실행합니다.
+
+Anthropic API를 쓰려면 방화벽만 읽는 환경변수에 키를 넣습니다. 키가 있으면 `auto`가 API를 고릅니다. Claude Code 자신의 로그인에는 영향을 주지 않습니다.
 
 ```powershell
 [Environment]::SetEnvironmentVariable("AGENT_FIREWALL_ANTHROPIC_API_KEY", "sk-ant-...", "User")   # 설정 뒤 Claude Code 재시작
 ```
 
-기본 모델은 `claude-opus-5-5`이고, 비용을 줄이려면 `extract.model: claude-haiku-5-5`로 바꿉니다. 키가 없어도 핸들, 정책, 차단, 승인은 모두 동작합니다.
+방식을 고정하려면 `extract.backend: claude-code` 또는 `api`로 둡니다. 기본 모델은 `claude-opus-5-5`이고, 비용을 줄이려면 `extract.model: claude-haiku-5-5`로 바꿉니다.
 
 ## 정책 20줄 맛보기
 

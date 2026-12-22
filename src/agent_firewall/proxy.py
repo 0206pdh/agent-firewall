@@ -38,13 +38,13 @@ from agent_firewall import __version__
 from agent_firewall.audit import AuditLog
 from agent_firewall.config import Config
 from agent_firewall.extract import (
-    AnthropicExtractor,
     ExtractionError,
     Extractor,
     SchemaError,
     check_output,
     check_schema,
     enum_values,
+    make_extractor,
 )
 from agent_firewall.handles import FIREWALL_TOOL_NAMES, HandleStore, Resolved, UnknownHandleError, handle_message
 from agent_firewall.i18n import tr
@@ -206,7 +206,8 @@ class FirewallProxy:
         self.extractor: Extractor | None = None
         if config.handles.enabled:
             self.handles = HandleStore(max_items=config.handles.max_items, max_chars=config.handles.max_chars)
-            self.extractor = extractor or AnthropicExtractor(
+            self.extractor = extractor or make_extractor(
+                config.extract.backend,
                 config.extract.model,
                 max_tokens=config.extract.max_tokens,
                 effort=config.extract.effort,
