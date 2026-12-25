@@ -10,3 +10,6 @@ wheels/
 .venv
 audit*.jsonl
 
+
+# Personal study notes (kept locally, not on GitHub)
+docs/07_공부노트.md
