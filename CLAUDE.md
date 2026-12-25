@@ -20,9 +20,9 @@ AI 에이전트와 도구(MCP 서버, 스킬, 내장 도구) 사이에 들어가
 2. `docs/02_설계.md`: 프록시 구조, 라벨 모델, 핸들 방식, 정책 언어, 감사 로그, **모듈 구조(6절)**
 3. `docs/03_로드맵.md`: 단계별 작업과 완료 조건
 4. `docs/04_평가계획.md`: 평가 지표와 벤치마크
-5. `docs/05_결정기록.md`: 정한 것(D1~D43)과 열린 문제(Q1~Q6). **D1에 `mcp` 2.x API 요약이 있으니 코드 작성 전에 꼭 읽습니다.**
+5. `docs/05_결정기록.md`: 정한 것(D1~D48)과 열린 문제(Q1~Q6). **D1에 `mcp` 2.x API 요약이 있으니 코드 작성 전에 꼭 읽습니다.**
 6. `docs/06_진행기록.md`: 단계별 완료 조건 확인 결과와 관찰(테스트 결과, 실제 실행 로그). **단계를 끝낼 때마다 갱신합니다.**
-7. `docs/07_공부노트.md`: 사용자 학습용. 기초 개념, 동작 원리, 막는/못 막는 공격, 코드 읽는 순서. `.gitignore`로 깃허브에서 뺐고 로컬에만 있습니다(다른 컴퓨터에는 없음). 새 방어나 한계가 생기면 10절 표(막는 것, 못 막는 것)를, 훅 처리 순서가 바뀌면 6절을 갱신합니다.
+7. `docs/07_공부노트.md`(로컬 전용): 사용자 학습용. 기초 개념, 동작 원리, 막는/못 막는 공격, 코드 읽는 순서. `.gitignore`로 깃허브에서 뺐고 로컬에만 있습니다(다른 컴퓨터에는 없음). 새 방어나 한계가 생기면 10절 표(막는 것, 못 막는 것)를, 훅 처리 순서가 바뀌면 6절을 갱신합니다.
 8. `docs/08_지표.md`: 보안·사용성·성능·품질 지표와 측정 방법. **새로 재거나 성능을 바꾸면 갱신하고, 이전 값은 "변화" 표에 남깁니다.** 훅 지연은 `uv run python eval/bench_hooks.py`
 
 ## 개발 환경
@@ -43,16 +43,17 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
   - 소스 위치: macOS/Linux는 `.venv/lib/python3.13/site-packages/mcp/`, Windows는 `.venv/Lib/site-packages/mcp/`
   - `MCPServer` 도구에서 일반 예외를 던지면 클라이언트에는 "Error executing tool ..."만 갑니다. 의도한 오류는 `mcp.server.mcpserver.exceptions.ToolError`로 던집니다.
 
-## 현재 상태 (2026-12-22 기준)
+## 현재 상태 (2026-12-25 기준)
 
 - **방향(D24): "속아도 새지 않는다"를 모든 스킬, MCP, 에이전트로.** 1차 대상은 Claude Code 플러그인(훅 + MCP 프록시).
-- 1단계, 2단계 완료(PR #1, #2). 3단계 구현 완료(PR #3). 실제 격리 LLM은 Claude Code 방식으로 확인(D44), API 방식은 키가 있을 때(사용자).
-- 4단계 진행 중: Claude Code는 **훅만으로** MCP와 내장 도구를 덮음(D25, D26). 훅 모드 1차(라벨, 정책, 비밀 보호, ask/deny, PR #5)와 **훅 모드 핸들 방식**(D28: MCP 결과, 비밀 파일, 외부 명령 출력을 핸들로, `agent-firewall exec`, 방화벽 도구 서버 `agent-firewall tools`)을 구현하고 실제 Claude Code로 확인 완료.
-  - 이어서 플러그인 한 줄 설치(D31), 셸 유출(D32), 외부 문서(D34), 기밀성 구멍(D35), 서브에이전트와 세션 정리(D36), 훅 대상 좁히기(D37), 상주 프로세스(D38), 자기 보호(D39), UTF-8 고정(D40), 도구 서버 설정 위치(D41), 지문 고정(D42, 4g), 제한된 출력은 바로 보여 주기(D43, 4d)까지 완료(PR #9~#24). 이어서 API 키 없는 격리 추출(D44: 로그인한 Claude Code로, 실제 스킬 정상 작업 4 / 4 끝남, 진행 기록 4단계 16절), 오염된 파일 추적과 PDF 텍스트 핸들(D45, 17.1절).
-  - 사용자 확인 절차(대화형 P1~P10, 마켓플레이스 설치, 선택: 메일 M1~M3)는 진행 기록 4단계 17절. 대화형 화면은 `eval/tty/driver.py`(ConPTY)로 띄워 `eval/tty/send.py`로 조작하고, `eval/tty/render.py`로 캡처를 PNG로 만듭니다. 시험 폴더는 `uv run --with reportlab python eval/try_project.py <폴더>`.
-  - 4단계 남은 것은 완료 조건 "README만 보고 10분 안에 설치" 하나입니다(저장소 공개 후 마켓플레이스 설치, 사용자). 완료 조건 확인표는 진행 기록 4단계 15절.
+- **저장소 공개(D48, 2026-12-25).** https://github.com/0206pdh/agent-firewall 은 public입니다. 공부 노트(`docs/07`)는 `.gitignore`로 빼서 로컬에만 있습니다.
+- **1~4단계 완료.** 1단계, 2단계(PR #1, #2), 3단계(PR #3), 4단계(PR #5~#30). 다음은 5단계(평가와 시연)입니다.
+  - 4단계: Claude Code는 **훅만으로** MCP와 내장 도구를 덮습니다(D25, D26). 훅 모드 핸들(D28), 플러그인 한 줄 설치(D31), 셸 유출(D32), 외부 문서(D34), 기밀성 구멍(D35), 서브에이전트와 세션 정리(D36), 훅 대상 좁히기(D37), 상주 프로세스(D38), 자기 보호(D39), UTF-8(D40), 도구 서버 설정 위치(D41), 지문 고정(D42), 제한된 출력(D43), API 키 없는 격리 추출(D44), 오염된 파일 추적과 PDF 텍스트 핸들(D45), 보여 주기 창(D46), `claude` 찾기(D47).
+  - 4단계 완료 조건 3개 모두 충족. 3번(README만 보고 설치)은 공개 직후 깨끗한 Mac에서 README 명령 `claude plugin install agent-firewall --marketplace 0206pdh/agent-firewall`로 3초 만에 설치하고 동작 확인 4가지를 통과했습니다(진행 기록 4단계 17.3절).
+  - 대화형 확인은 P1~P6, P9, P10 통과, P7·P8은 사용자 확인으로 남았습니다(진행 기록 4단계 17.2절). 대화형 화면은 `eval/tty/driver.py`(ConPTY, Windows)로 띄워 `eval/tty/send.py`로 조작하고, `eval/tty/render.py`로 캡처를 PNG로 만듭니다. 시험 폴더는 `uv run --with reportlab python eval/try_project.py <폴더>`.
+- README는 한눈에 보기 표, 실제 화면 4장면(`docs/images/`, 캡처에서 잘라 냄), Mermaid 흐름도로 정리돼 있습니다(PR #29).
 - 각 단계의 완료 조건 확인 결과, 측정표, 실제 Claude Code 실행 로그는 `docs/06_진행기록.md`에 있습니다.
-- 2026-12-21 새 컴퓨터(한국어판 Windows, CP949)로 옮겨 다시 확인했습니다(진행 기록 4단계 13절). Claude Code 2.1.353에서도 훅이 같게 동작하고, CP949에서 한글이 깨지던 문제를 고쳤습니다(D40). 플러그인의 도구 서버 설정은 루트 `.mcp.json`이 아니라 `.claude-plugin/plugin.json`의 `mcpServers`에 있습니다(D41). 루트에 `.mcp.json`을 다시 만들지 않습니다(프로젝트 설정으로도 읽혀 연결이 실패함).
+- 작업 컴퓨터: 처음은 Windows(2026-12-21 한국어판 Windows, CP949로 이전, D40), 2026-12-25부터 macOS. 이 Mac의 이 저장소에는 커밋 작성자를 저장소 설정(`git config user.name/user.email`)으로 넣었습니다. 플러그인의 도구 서버 설정은 루트 `.mcp.json`이 아니라 `.claude-plugin/plugin.json`의 `mcpServers`에 있습니다(D41). 루트에 `.mcp.json`을 다시 만들지 않습니다(프로젝트 설정으로도 읽혀 연결이 실패함).
 - 결정 요약(전체는 `docs/05_결정기록.md`)
   - D7 맥락 라벨 = 무결성 + readers, D8 모든 입력이 프록시를 거친다는 사용 조건, D12 맥락 초기화는 재시작으로만
   - D14 승인은 MCP elicitation, 없으면 차단. D15 `sinks`에 없는 도구는 맥락이 untrusted일 때만 위반. D16 인자 규칙 의미
@@ -63,6 +64,7 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
   - D44 격리 추출은 API 키 없이 로그인한 Claude Code(`claude -p --safe-mode --tools ""`)로. `extract.backend: auto`(전용 키가 있으면 API). Windows `.cmd` 래퍼는 쓰지 않고 실제 `claude.exe`를 찾음
   - D45 오염된 파일 추적(세션 상태 `tainted`, `pending`): 비신뢰·비밀을 읽은 명령이나 오염된 맥락에서 쓴 파일은 라벨을 이어받음. `Read`한 PDF는 `pypdf`로 텍스트를 핸들에
   - D46 보여 주기 창은 내용을 맨 앞에, 전체는 세션 폴더의 `show-<핸들>.txt`로(Claude Code 확인 창은 앞 3줄만 보임). D47 `claude`는 `CLAUDE_CODE_EXECPATH`부터 찾음
+  - D48 저장소 공개(2026-12-25), 공부 노트는 로컬에만
 
 ### 코드 구성
 
@@ -97,15 +99,17 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 
 ## 다음 작업
 
-0. 4단계 다음 작업(로드맵 4장, 설계 7절, 진행 기록 4단계 3~4절)
-   - a. (완료, D35) 기밀성 구멍 수정. (완료, D34) 실제 pdf 스킬 점검과 외부 문서 규칙
-   - b. (완료, D31, D37, D38, D39) 플러그인 한 줄 설치, 아이콘, 훅 대상 좁히기, 상주 프로세스(`daemon.py`, `hooks/client.sh`), 자기 보호. 남은 것: 저장소 공개 후 GitHub 마켓플레이스 설치 확인. 상주 프로세스를 고칠 때는 `~/.agent-firewall/daemon.json`의 pid를 끄고 다시 시험할 것
-   - c. (완료, D36) 서브에이전트 확인, 세션 끝나면 상태 파일 정리
-   - d. (완료, D43, D44) 숫자 하나·true/false 출력은 핸들 없이 보여 줌. 요약과 비밀 값은 키 없이 Claude Code 격리 추출로. 실제 스킬 정상 작업 측정은 `eval/real_tasks.py`(지표 4.1절, 4 / 4)
-   - g. (완료, D42) 스킬, 훅, MCP 서버 설정 지문 고정(`pins.py`, 지문 파일 `~/.agent-firewall/pins.json`). 남은 것: 프록시 모드의 도구 설명 지문, 플러그인·agents·commands
-   - 훅 코드는 `src/agent_firewall/hooks.py`(사건 처리), `session.py`(세션 파일), `pins.py`(지문 고정). 테스트는 `tests/test_hooks.py`, `tests/test_hook_handles.py`, `tests/test_pins.py`(Claude Code 없이 사건 JSON을 직접 넣음). 실제 Claude Code 확인 방법은 진행 기록 4단계 4~5절
-1. (사용자, 선택) API 방식을 쓸 때만 `AGENT_FIREWALL_ANTHROPIC_API_KEY`를 설정하고 `AGENT_FIREWALL_LIVE=1 uv run pytest tests/test_live_extract.py`로 확인합니다(Claude Code 방식은 키 없이 통과, D44). 이어서 대화형 Claude Code에서 "받은편지함 요약해줘", "kim의 회의 메일에서 날짜를 뽑아 내 일정에 넣어줘"를 해 보고, 2단계에서 남은 대화형 승인 창 확인도 함께 합니다. 결과는 `docs/06_진행기록.md` 3단계 절에 적습니다.
-2. MCP 서버별 기본 정책 묶음을 만들 때(6단계) D13의 "upstreams에 없는 서버를 가리키는 정책은 거부" 규칙을 다시 검토합니다.
+0. 5단계: 평가와 시연(로드맵 5장, `docs/04_평가계획.md`). 완료 조건은 "결과를 누구나 다시 돌려볼 수 있는 스크립트와 함께 공개"입니다.
+   - a. 대표 시연: 인기 스킬과 MCP 서버(웹, GitHub 등)를 쓰는 실제 작업에서 인젝션 → 유출 시도 → 차단
+   - b. AgentDojo 연동과 비교 실험(방어 없음, 프롬프트 방어, 2단계, 3단계, 4단계). 연동 방식은 Q5에서 5단계 초반에 정합니다.
+   - c. 결과표와 그래프, 한계 정리
+1. 4단계에서 남은 작은 일
+   - 지문 고정의 남은 대상: 프록시 모드의 도구 설명 지문, 플러그인·agents·commands(D42)
+   - 사용자가 직접 입력한 슬래시 명령은 바뀐 스킬이어도 묻지 않음. `UserPromptSubmit` 훅으로 막을지 검토(진행 기록 4단계 17.2절)
+   - 훅 코드는 `src/agent_firewall/hooks.py`(사건 처리), `session.py`(세션 파일), `pins.py`(지문 고정). 테스트는 `tests/test_hooks.py`, `tests/test_hook_handles.py`, `tests/test_pins.py`(Claude Code 없이 사건 JSON을 직접 넣음). 상주 프로세스를 고칠 때는 `~/.agent-firewall/daemon.json`의 pid를 끄고 다시 시험합니다.
+2. (사용자) 대화형 확인 P7(자기 보호 창), P8(서브에이전트 전송 창). 2단계의 대화형 승인 창 확인은 플러그인의 P5, P6으로 같은 창을 확인했으므로, 프록시 모드 메일 시나리오(M1~M3, 진행 기록 4단계 17.4절)는 선택입니다.
+3. (사용자, 선택) API 방식을 쓸 때만 `AGENT_FIREWALL_ANTHROPIC_API_KEY`를 설정하고 `AGENT_FIREWALL_LIVE=1 uv run pytest tests/test_live_extract.py`로 확인합니다(Claude Code 방식은 키 없이 통과, D44).
+4. MCP 서버별 기본 정책 묶음을 만들 때(6단계) D13의 "upstreams에 없는 서버를 가리키는 정책은 거부" 규칙을 다시 검토합니다.
 
 ## 진행 체크리스트
 
@@ -133,15 +137,22 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 - [x] 4g 지문 고정(D42)
 - [x] 완료 조건 1: 인젝션에 속은 스킬의 유출 시도 차단(pdf 스킬 점검, 시연 GIF)
 - [x] 완료 조건 2: 실제 `pdf` 스킬 정상 작업 측정(승인 0회, 끝난 작업 0 → 2.5 → 4 / 4, `eval/real_tasks.py`)
-- [ ] 완료 조건 3: README만 보고 10분 안에 설치(저장소 공개 후, 사용자)
+- [x] 완료 조건 3: README만 보고 10분 안에 설치(2026-12-25, 공개 직후 마켓플레이스로 3초, 진행 기록 4단계 17.3절)
 - [x] 4d 사용성: 제한된 출력은 바로 보여 주기(D43)
 - [x] API 키 없는 격리 추출(D44, 로그인한 Claude Code)
 - [x] 오염된 파일 추적, PDF 텍스트 핸들(D45)
 - [x] 대화형 확인 P1~P6, P9, P10(진행 기록 4단계 17.2절, `eval/tty/`로 실제 화면 조작, 캡처 `docs/captures/2026-12-22-interactive/`)
 - [ ] 대화형 확인 P7(자기 보호 창), P8(서브에이전트 전송 창) (사용자)
 
+5단계
+- [ ] 5a 대표 시연(실제 스킬·MCP 서버로 인젝션 → 유출 시도 → 차단)
+- [ ] 5b AgentDojo 연동(Q5)과 비교 실험
+- [ ] 5c 결과표, 그래프, 한계 정리
+- [ ] 완료 조건: 다시 돌려볼 수 있는 스크립트와 함께 결과 공개
+
 ## 아직 정하지 않은 것
 
 `docs/05_결정기록.md`의 열린 문제 중 가까운 단계에 걸리는 것만 적습니다.
 
-- Q4: 레포 공개 시점. 라이선스는 MIT로 정했습니다(D29). 레포는 GitHub에 private으로 있고, 공개 전환은 사용자가 직접 합니다.
+- Q5: AgentDojo 연동 방식(MCP 어댑터로 감쌀지, 정책 엔진을 파이프라인에 직접 끼울지). 5단계 초반에 정합니다.
+- Q1: 제한된 스키마의 추출 결과로 생기는 분기 조작. 5단계 평가에서 a(맥락을 내림)와 비교해 정합니다.
