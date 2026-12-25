@@ -15,7 +15,7 @@ A deterministic data-flow firewall for AI agents. It sits between an agent and i
 
 English | [한국어](README.ko.md)
 
-[At a glance](#at-a-glance) · [Real screens](#what-it-looks-like-in-claude-code) · [How it works](#how-it-works) · [Results](#results) · [Install](#install) · [Threat model](#threat-model-honestly)
+[At a glance](#at-a-glance) · [Real screens](#what-it-looks-like-in-claude-code) · [How it works](#how-it-works) · [When it acts](#when-it-acts) · [Results](#results) · [Install](#install) · [Threat model](#threat-model-honestly)
 
 </div>
 
@@ -137,6 +137,26 @@ An agent that *did* see private data and then tries to send something out is sto
 
 </details>
 
+## When it acts
+
+Once installed, the firewall runs in every Claude Code session for the scope you installed it in. Hooks fire only on tools that can read external data or secrets, write files, or send data out, so most everyday work passes through untouched.
+
+| Situation | What the firewall does | What you see |
+|---|---|---|
+| The agent reads a secret: `.env`, `*.pem`, `*.key`, `credentials`, `~/.ssh`, `~/.aws`, `~/.kube`, `~/.docker`, ... | Returns a handle (`$h1`) instead of the content; the agent pulls out only the value it needs through isolated extraction | If you ask to see it, a dialog only you can read |
+| The agent reads untrusted data: PDFs, Office files, `~/Downloads`, web pages, `curl`/`gh` output, MCP tool results | Hides it behind a handle; an isolated LLM writes any summary | A summary dialog; the agent says it cannot see the content |
+| After seeing private data, the agent sends something out: `curl`, `wget`, `git push`, `scp`, `ssh`, `gh`, `WebFetch`, ... | Stops the call before it runs | A **permission prompt**, even in auto mode |
+| A command names a secret file directly (`curl -d @.env ...`) | Stops it even if nothing was read before | A permission prompt |
+| The agent edits or deletes the firewall's files or Claude Code's settings | Self-protection | A permission prompt |
+| A skill or MCP server changed since you last approved it | Fingerprint pinning | A notice at session start, a permission prompt on use |
+| The output is just a number or `true`/`false` (status code, page count) | Shows it as is | Nothing |
+| Ordinary coding: reading and editing code, `ls`, `pytest`, `git commit`, ... | Not checked | Nothing |
+
+Every decision is written to `~/.agent-firewall/audit.jsonl`. Handles, which can hold secret contents, are deleted when the session ends.
+
+> [!NOTE]
+> Shell commands are classified by name. Commands that are not on the egress list, such as cloud CLIs (`aws s3 cp ...`) or `python -c "requests.post(...)"`, are not treated as sending data out, and their output is not treated as untrusted. To cover them, set `builtins.egress_commands` and `builtins.fetch_commands` in your config; a list you set replaces the default, so include the default entries too (see `src/agent_firewall/config.py`). See [Threat model](#threat-model-honestly).
+
 ## Results
 
 | What was measured | Result | How |
@@ -164,6 +184,14 @@ This is the main mode. Your existing MCP setup stays as it is. Inside Claude Cod
 ```
 
 That registers the hooks and the firewall tool server (`firewall__extract`, `firewall__show`, `firewall__reveal`). The first tool call can take a little longer while uv installs dependencies.
+
+| Scope (`--scope`) | Where it is recorded | Applies to |
+|---|---|---|
+| `user` (default) | `~/.claude/settings.json` | every project on this computer |
+| `project` | the project's `.claude/settings.json` (committed) | everyone who opens this project |
+| `local` | the project's `.claude/settings.local.json` (not committed) | only you, only this project |
+
+To remove it: `/plugin uninstall agent-firewall@agent-firewall` (or `disable` to turn it off for a while).
 
 - Audit log: `~/.agent-firewall/audit.jsonl`
 - Session state (including handles, which can hold secret file contents): `~/.agent-firewall/sessions`, deleted when the session ends
@@ -273,14 +301,14 @@ Full threat model and design decisions (in Korean): [docs/](docs/).
 
 ## Status and roadmap
 
-Alpha. Built and tested on Windows 11 with Claude Code 2.1.346 to 2.1.355. A resident process on 127.0.0.1 answers hook calls (the decision itself takes 16 to 63 ms; the rest is starting `sh` and `curl`), and hooks run only for tools that matter. Messages are in English by default; set `language: ko` for Korean.
+Alpha. Built and tested on Windows 11 with Claude Code 2.1.346 to 2.1.355; marketplace install checked on macOS. A resident process on 127.0.0.1 answers hook calls (the decision itself takes 16 to 63 ms; the rest is starting `sh` and `curl`), and hooks run only for tools that matter. Messages are in English by default; set `language: ko` for Korean.
 
 | Stage | | |
 |---|---|---|
 | 1 | Monitor-mode MCP proxy, labels, audit log | ✅ done |
 | 2 | Policy enforcement, approvals via MCP elicitation | ✅ done |
 | 3 | Handles and isolated extraction | ✅ done |
-| 4 | Claude Code plugin: skills and built-in tools, secret protection, handle mode, self-protection, fingerprint pinning | ✅ done (install-from-README check pending public release) |
+| 4 | Claude Code plugin: skills and built-in tools, secret protection, handle mode, self-protection, fingerprint pinning | ✅ done |
 | 5 | Evaluation on AgentDojo and real skills, public demo | planned |
 | 6 | Codex, Cursor and Gemini CLI adapters; policy packs (GitHub, Slack, browser, ...) | planned |
 
