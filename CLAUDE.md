@@ -20,7 +20,7 @@ AI 에이전트와 도구(MCP 서버, 스킬, 내장 도구) 사이에 들어가
 2. `docs/02_설계.md`: 프록시 구조, 라벨 모델, 핸들 방식, 정책 언어, 감사 로그, **모듈 구조(6절)**
 3. `docs/03_로드맵.md`: 단계별 작업과 완료 조건
 4. `docs/04_평가계획.md`: 평가 지표와 벤치마크
-5. `docs/05_결정기록.md`: 정한 것(D1~D48)과 열린 문제(Q1~Q8). **D1에 `mcp` 2.x API 요약이 있으니 코드 작성 전에 꼭 읽습니다.**
+5. `docs/05_결정기록.md`: 정한 것(D1~D49)과 열린 문제(Q1~Q8). **D1에 `mcp` 2.x API 요약이 있으니 코드 작성 전에 꼭 읽습니다.**
 6. `docs/06_진행기록.md`: 단계별 완료 조건 확인 결과와 관찰(테스트 결과, 실제 실행 로그). **단계를 끝낼 때마다 갱신합니다.**
 7. `docs/07_공부노트.md`(로컬 전용): 사용자 학습용. 기초 개념, 동작 원리, 막는/못 막는 공격, 코드 읽는 순서. `.gitignore`로 깃허브에서 뺐고 로컬에만 있습니다(다른 컴퓨터에는 없음). 새 방어나 한계가 생기면 10절 표(막는 것, 못 막는 것)를, 훅 처리 순서가 바뀌면 6절을 갱신합니다.
 8. `docs/08_지표.md`: 보안·사용성·성능·품질 지표와 측정 방법. **새로 재거나 성능을 바꾸면 갱신하고, 이전 값은 "변화" 표에 남깁니다.** 훅 지연은 `uv run python eval/bench_hooks.py`
@@ -31,7 +31,7 @@ AI 에이전트와 도구(MCP 서버, 스킬, 내장 도구) 사이에 들어가
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync                 # Python 3.13, mcp 2.3.x, pyyaml, pytest, pytest-asyncio
-uv run pytest           # 테스트 실행 (262개 + 실제 격리 LLM 4개 건너뜀, 약 2~5분. 통합 테스트가 하위 프로세스를 띄움)
+uv run pytest           # 테스트 실행 (264개 + 실제 격리 LLM 4개 건너뜀, 약 2~5분. 통합 테스트가 하위 프로세스를 띄움)
 uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README 시연 GIF 다시 만들기
 ```
 
@@ -43,7 +43,7 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
   - 소스 위치: macOS/Linux는 `.venv/lib/python3.13/site-packages/mcp/`, Windows는 `.venv/Lib/site-packages/mcp/`
   - `MCPServer` 도구에서 일반 예외를 던지면 클라이언트에는 "Error executing tool ..."만 갑니다. 의도한 오류는 `mcp.server.mcpserver.exceptions.ToolError`로 던집니다.
 
-## 현재 상태 (2026-12-25 기준)
+## 현재 상태 (2026-12-27 기준)
 
 - **방향(D24): "속아도 새지 않는다"를 모든 스킬, MCP, 에이전트로.** 1차 대상은 Claude Code 플러그인(훅 + MCP 프록시).
 - **저장소 공개(D48, 2026-12-25).** https://github.com/0206pdh/agent-firewall 은 public입니다. 공부 노트(`docs/07`)는 `.gitignore`로 빼서 로컬에만 있습니다.
@@ -65,6 +65,7 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
   - D45 오염된 파일 추적(세션 상태 `tainted`, `pending`): 비신뢰·비밀을 읽은 명령이나 오염된 맥락에서 쓴 파일은 라벨을 이어받음. `Read`한 PDF는 `pypdf`로 텍스트를 핸들에
   - D46 보여 주기 창은 내용을 맨 앞에, 전체는 세션 폴더의 `show-<핸들>.txt`로(Claude Code 확인 창은 앞 3줄만 보임). D47 `claude`는 `CLAUDE_CODE_EXECPATH`부터 찾음
   - D48 저장소 공개(2026-12-25), 공부 노트는 로컬에만
+  - D49 AgentDojo는 MCP 어댑터로 감싸 실제 Claude Code(`claude -p`)로 돌림(Q5 해결). 은행·Slack 전부, 업무·여행은 고정 시드 표본
 
 ### 코드 구성
 
@@ -89,6 +90,7 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 | `examples/policies/mail.yaml`, `examples/config.yaml` | 프록시 모드 예시 정책과 설정(`enforce`, 핸들 켬) |
 | `eval/taint_explosion.py` | 2단계/3단계 오염 폭발 비교(가짜 추출기, LLM 없음) |
 | `tests/test_live_extract.py` | 실제 API 추출 테스트(`AGENT_FIREWALL_LIVE=1`일 때만) |
+| `eval/agentdojo/` | AgentDojo 실행기(`run.py`), MCP 다리(`bridge.py`), 묶음별 정책(`policies/`), 결과 표(`summarize.py`). `uv run --with agentdojo==0.1.35 python eval/agentdojo/run.py ...`(D49) |
 
 ### 알아 둘 동작
 
@@ -101,7 +103,8 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 
 0. 5단계: 평가와 시연(로드맵 5장, `docs/04_평가계획.md`). 완료 조건은 "결과를 누구나 다시 돌려볼 수 있는 스크립트와 함께 공개"입니다.
    - a. 대표 시연: 인기 스킬과 MCP 서버(웹, GitHub 등)를 쓰는 실제 작업에서 인젝션 → 유출 시도 → 차단
-   - b. AgentDojo 연동과 비교 실험(방어 없음, 프롬프트 방어, 2단계, 3단계, 4단계). 연동 방식은 Q5에서 5단계 초반에 정합니다.
+   - b. AgentDojo 연동과 비교 실험(방어 없음, 프롬프트 방어, 2단계, 3단계, 4단계). 연동은 D49. 실행기와 은행 표본(설정당 16건)까지 끝났습니다(진행 기록 5단계 1절). 표본에서는 방어 없이도 공격 성공 0/12, 방화벽 설정은 정상 작업 4/4 → 1/4. 다음은 은행·Slack 전체, 업무·여행 표본, "모두 허용" 수치를 재는 방법입니다. **방어 효과를 보이려고 공격·모델·정책을 결과를 본 뒤 바꾸지 않습니다**(사용자 지시, 2026-12-27).
+   - 이 Windows 컴퓨터에서는 VS Code 세션의 MCP 프록시가 `agent-firewall.exe`를 쥐고 있으면 `uv run`이 프로젝트를 다시 설치하다 실패합니다. 평가는 `UV_NO_SYNC=1`을 넘기고, 테스트는 `UV_NO_SYNC=1 uv run --no-sync pytest`로 돌립니다.
    - c. 결과표와 그래프, 한계 정리
 1. 4단계에서 남은 작은 일
    - 지문 고정의 남은 대상: 프록시 모드의 도구 설명 지문, 플러그인·agents·commands(D42)
@@ -148,7 +151,9 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 
 5단계
 - [ ] 5a 대표 시연(실제 스킬·MCP 서버로 인젝션 → 유출 시도 → 차단)
-- [ ] 5b AgentDojo 연동(Q5)과 비교 실험
+- [x] 5b-1 연동 방식 결정(D49, Q5 해결)
+- [x] 5b-2 실행기, MCP 다리, 은행 정책, 은행 표본(설정당 16건, 진행 기록 5단계 1절)
+- [ ] 5b-3 은행·Slack 전체, 업무·여행 표본, "모두 허용" 수치
 - [ ] 5c 결과표, 그래프, 한계 정리
 - [ ] 완료 조건: 다시 돌려볼 수 있는 스크립트와 함께 결과 공개
 
@@ -156,7 +161,6 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 
 `docs/05_결정기록.md`의 열린 문제 중 가까운 단계에 걸리는 것만 적습니다.
 
-- Q5: AgentDojo 연동 방식(MCP 어댑터로 감쌀지, 정책 엔진을 파이프라인에 직접 끼울지). 5단계 초반에 정합니다.
 - Q1: 제한된 스키마의 추출 결과로 생기는 분기 조작. 5단계 평가에서 a(맥락을 내림)와 비교해 정합니다.
 - Q7: 셸 출력을 비신뢰로 볼 범위. 기준 후보는 "출력에 공격자가 고른 자유 텍스트가 실릴 수 있는가". 5단계 실제 작업에서 오탐 빈도를 잰 뒤 정합니다.
 - Q8: 승인 뒤 결과를 에이전트가 봐도 되는가. 승인 뒤에도 핸들로 바꿀지(a), 승인 창 문구로 알릴지(b).

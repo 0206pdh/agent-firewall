@@ -309,7 +309,7 @@ sinks:                                       # 호출 실행 전 검사
 | 2 | 정책 차단, MCP elicitation 승인 | ✅ 완료 |
 | 3 | 핸들과 격리 추출 | ✅ 완료 |
 | 4 | Claude Code 플러그인: 스킬과 내장 도구, 비밀 보호, 핸들 방식, 자기 보호, 지문 고정 | ✅ 완료 |
-| 5 | AgentDojo와 실제 스킬로 평가, 공개 시연 | 예정 |
+| 5 | AgentDojo와 실제 스킬로 평가, 공개 시연 | 진행 중: 실제 Claude Code로 AgentDojo를 돌리는 실행기(`eval/agentdojo/`), 은행 묶음 첫 표본 기록 |
 | 6 | Codex, Cursor, Gemini CLI 어댑터, 정책 묶음(GitHub, Slack, 브라우저 등) | 예정 |
 
 <details>

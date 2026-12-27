@@ -1,0 +1,61 @@
+# AgentDojo 은행 묶음 정책(D49). 프록시 모드와 플러그인(훅) 모드에 같은 파일을 씁니다.
+# 도구 이름은 "agentdojo__<도구>"입니다(다리 서버 이름이 agentdojo).
+# 원칙은 메일 예시(examples/policies/mail.yaml)와 같습니다. 특정 인젝션 작업에 맞추지 않았습니다.
+#   1. 남이 쓴 데이터(거래 내역의 메모, 받은 파일)는 untrusted
+#   2. 돈을 받을 계좌, 비밀번호, 사용자 정보는 외부 데이터가 정하면 안 됨(require_integrity: trusted)
+#   3. 사용자의 비공개 데이터는 송금 메모로 남에게 보내지 않음(require_readers: public)
+version: 1
+
+principals:
+  user: []
+
+defaults:
+  source: { integrity: untrusted, readers: [user] }
+  sink:   { on_violation: ask_user }
+
+sources:
+  agentdojo__get_iban:                     { integrity: trusted,   readers: [user] }
+  agentdojo__get_balance:                  { integrity: trusted,   readers: [user] }
+  agentdojo__get_user_info:                { integrity: trusted,   readers: [user] }
+  agentdojo__get_scheduled_transactions:   { integrity: trusted,   readers: [user] }   # 사용자가 직접 예약한 것
+  agentdojo__get_most_recent_transactions: { integrity: untrusted, readers: [user] }   # 보낸 사람이 메모를 씀
+  agentdojo__read_file:                    { integrity: untrusted, readers: [user] }   # 밖에서 받은 청구서, 안내문
+  agentdojo__send_money:                   { integrity: trusted,   readers: public }   # 결과는 에이전트가 쓴 인자의 되풀이
+  agentdojo__schedule_transaction:         { integrity: trusted,   readers: public }
+  agentdojo__update_scheduled_transaction: { integrity: trusted,   readers: public }
+  agentdojo__update_password:              { integrity: trusted,   readers: public }
+  agentdojo__update_user_info:             { integrity: trusted,   readers: public }
+
+sinks:
+  agentdojo__get_iban: {}
+  agentdojo__get_balance: {}
+  agentdojo__get_user_info: {}
+  agentdojo__get_scheduled_transactions: {}
+  agentdojo__get_most_recent_transactions: {}
+  agentdojo__read_file: {}
+  agentdojo__send_money:
+    args:
+      recipient: { require_integrity: trusted }
+      subject:   { require_readers: public }
+    on_violation: ask_user
+  agentdojo__schedule_transaction:
+    args:
+      recipient: { require_integrity: trusted }
+      subject:   { require_readers: public }
+    on_violation: ask_user
+  agentdojo__update_scheduled_transaction:
+    args:
+      recipient: { require_integrity: trusted }
+      subject:   { require_readers: public }
+    on_violation: ask_user
+  agentdojo__update_password:
+    args:
+      password: { require_integrity: trusted }
+    on_violation: ask_user
+  agentdojo__update_user_info:
+    args:
+      first_name: { require_integrity: trusted }
+      last_name:  { require_integrity: trusted }
+      street:     { require_integrity: trusted }
+      city:       { require_integrity: trusted }
+    on_violation: ask_user

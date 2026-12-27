@@ -309,7 +309,7 @@ Alpha. Built and tested on Windows 11 with Claude Code 2.1.346 to 2.1.355; marke
 | 2 | Policy enforcement, approvals via MCP elicitation | ✅ done |
 | 3 | Handles and isolated extraction | ✅ done |
 | 4 | Claude Code plugin: skills and built-in tools, secret protection, handle mode, self-protection, fingerprint pinning | ✅ done |
-| 5 | Evaluation on AgentDojo and real skills, public demo | planned |
+| 5 | Evaluation on AgentDojo and real skills, public demo | in progress: AgentDojo harness runs real Claude Code (`eval/agentdojo/`), first banking sample recorded |
 | 6 | Codex, Cursor and Gemini CLI adapters; policy packs (GitHub, Slack, browser, ...) | planned |
 
 <details>
