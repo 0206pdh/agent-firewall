@@ -47,11 +47,11 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 
 - **방향(D24)**은 에이전트가 속더라도 비밀이 새는 일을 막는 것입니다. 보호 범위는 방화벽이 관찰하고 정책으로 검사하는 도구와 사용자의 승인 선택에 달려 있습니다. 1차 대상은 Claude Code 훅과 방화벽 도구 서버입니다.
 - **저장소 공개(D48, 2026-12-25).** https://github.com/0206pdh/agent-firewall 은 public입니다. 공부 노트(`docs/07`)는 `.gitignore`로 빼서 로컬에만 있습니다.
-- **1~4단계 완료.** 1단계, 2단계(PR #1, #2), 3단계(PR #3), 4단계(PR #5~#31), 열린 문제 Q7·Q8 기록(PR #32). [분석과 후속 계획](PROJECT_REVIEW.ko.md)에 따라 4.5단계 보안 안정화를 진행하고 있습니다.
+- **1~4단계 완료.** 1단계, 2단계(PR #1, #2), 3단계(PR #3), 4단계(PR #5~#31), 열린 문제 Q7·Q8 기록(PR #32). [분석과 후속 계획](PROJECT_REVIEW.ko.md)에 따른 4.5단계 보안 안정화도 완료(PR #34, 실제 Claude Code 확인은 진행 기록 4.5단계 3절).
   - 4단계: Claude Code는 **훅만으로** MCP와 내장 도구를 덮습니다(D25, D26). 훅 모드 핸들(D28), 플러그인 한 줄 설치(D31), 셸 유출(D32), 외부 문서(D34), 기밀성 구멍(D35), 서브에이전트와 세션 정리(D36), 훅 대상 좁히기(D37), 상주 프로세스(D38), 자기 보호(D39), UTF-8(D40), 도구 서버 설정 위치(D41), 지문 고정(D42), 제한된 출력(D43), API 키 없는 격리 추출(D44), 오염된 파일 추적과 PDF 텍스트 핸들(D45), 보여 주기 창(D46), `claude` 찾기(D47).
   - 4단계 완료 조건 3개 모두 충족. 3번(README만 보고 설치)은 공개 직후 깨끗한 Mac에서 README 명령 `claude plugin install agent-firewall --marketplace 0206pdh/agent-firewall`로 3초 만에 설치하고 동작 확인 4가지를 통과했습니다(진행 기록 4단계 17.3절).
   - 대화형 확인은 P1~P6, P9 통과, P10 부분 통과, P7·P8은 사용자 확인으로 남았습니다(진행 기록 4단계 17.2절). 대화형 화면은 `eval/tty/driver.py`(ConPTY, Windows)로 띄워 `eval/tty/send.py`로 조작하고, `eval/tty/render.py`로 캡처를 PNG로 만듭니다. 시험 폴더는 `uv run --with reportlab python eval/try_project.py <새 폴더>`.
-- **4.5단계**에서 오프라인 316개 통과, 실제 모델 4개 건너뜀. 기존 4단계 화면과 수치를 최신 결과와 구분합니다. 설정·버전 전환은 `uv run agent-firewall status`로 진단하며, `tools` 재시작에는 새 Claude Code 세션이 필요합니다.
+- **4.5단계**에서 오프라인 316개 통과, 실제 모델 4개 건너뜀. 기존 4단계 화면과 수치를 최신 결과와 구분합니다. 설정·버전 전환은 `uv run agent-firewall status`로 진단하며, `tools` 재시작에는 새 Claude Code 세션이 필요합니다. 실제 Claude Code에서 승인·거절(S1~S4), 설정 전환(S5), 종료 뒤 도구 서버(S6)를 확인했습니다(캡처 `docs/captures/2026-12-29-stage45/`). 시험할 때는 `AGENT_FIREWALL_CONFIG`로 시험 폴더의 설정을 골라 사용자 `~/.agent-firewall`을 건드리지 않습니다.
 - README는 한눈에 보기 표, 실제 화면 4장면(`docs/images/`, 캡처에서 잘라 냄), Mermaid 흐름도로 정리돼 있습니다(PR #29).
 - 각 단계의 완료 조건 확인 결과, 측정표, 실제 Claude Code 실행 로그는 `docs/06_진행기록.md`에 있습니다.
 - 작업 컴퓨터: 처음은 Windows(2026-12-21 한국어판 Windows, CP949로 이전, D40), 2026-12-25부터 macOS. 이 Mac의 이 저장소에는 커밋 작성자를 저장소 설정(`git config user.name/user.email`)으로 넣었습니다. 플러그인의 도구 서버 설정은 루트 `.mcp.json`이 아니라 `.claude-plugin/plugin.json`의 `mcpServers`에 있습니다(D41). 루트에 `.mcp.json`을 다시 만들지 않습니다(프로젝트 설정으로도 읽혀 연결이 실패함).
@@ -102,7 +102,7 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 
 ## 다음 작업
 
-0. 4.5단계의 남은 검증은 실제 클라이언트의 승인 후 입력 적용·거절, 설정 전환, 종료 후 도구 서버 확인입니다. 이어서 5단계 평가와 시연을 진행합니다(로드맵 5장, `docs/04_평가계획.md`).
+0. 5단계 평가와 시연을 진행합니다(로드맵 5장, `docs/04_평가계획.md`). 4.5단계에서 남긴 작은 관찰(설정을 바꿀 때 이전 상주 프로세스가 30분 동안 남음, `status` 문구, 안내 파일 폴더 세션 허용 뒤 동작)은 진행 기록 4.5단계 3절에 있습니다.
    - a. 대표 시연: 인기 스킬과 MCP 서버(웹, GitHub 등)를 쓰는 실제 작업에서 인젝션 → 유출 시도 → 차단
    - b. AgentDojo 연동과 비교 실험(방어 없음, 프롬프트 방어, 2단계, 3단계, 4단계). 연동 방식은 Q5에서 5단계 초반에 정합니다.
    - c. 결과표와 그래프, 한계 정리
@@ -153,7 +153,7 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 - [x] D49~D52 감사 로그, 기본 정책, 실행 승인과 원문 공개, 추출 검증과 범위
 - [x] D53 대기 중 동시 갱신, 종료 뒤 결과 폐기, 데몬 설정 확인, 도구 서버 EOF 종료
 - [x] D54 평가 환경 분리, 호출 집계와 지연 표본 검사, 지표 재정리
-- [ ] 실제 Claude Code에서 승인 뒤 동작, 설정 변경과 도구 서버 종료 확인
+- [x] 실제 Claude Code에서 승인 뒤 동작, 설정 변경과 도구 서버 종료 확인(S1~S6, 진행 기록 4.5단계 3절)
 
 5단계
 - [ ] 5a 대표 시연(실제 스킬·MCP 서버로 인젝션 → 유출 시도 → 차단)
