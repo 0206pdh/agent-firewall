@@ -23,6 +23,14 @@ class UnknownHandleError(LookupError):
     pass
 
 
+class HandleTooLarge(ValueError):
+    def __init__(self, limit: int):
+        super().__init__(tr(
+            f"The result exceeds the {limit}-character handle limit. Request a smaller range.",
+            f"결과가 핸들 한도({limit}자)를 넘었습니다. 범위를 줄여서 요청하세요.",
+        ))
+
+
 @dataclass(frozen=True)
 class Handle:
     name: str  # "$h3"
@@ -51,6 +59,8 @@ class HandleStore:
         self._tainted: dict[str, Label] = {}  # 추출 결과의 문자열 값 → 라벨 (D20)
 
     def put(self, text: str, label: Label, source: str, data: Any = None) -> Handle:
+        if len(text) > self.max_chars:
+            raise HandleTooLarge(self.max_chars)
         handle = Handle(f"$h{self._next}", label, source, text, data)
         self._next += 1
         self._handles[handle.name] = handle

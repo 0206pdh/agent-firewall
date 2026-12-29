@@ -19,12 +19,13 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
+from contextlib import closing
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from agent_firewall import hooks
+from agent_firewall import __version__, hooks
 
 INFO_PATH = Path.home() / ".agent-firewall" / "daemon.json"
 IDLE_SECONDS = 1800
@@ -48,7 +49,6 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path == "/health":
-            self.server.touch()
             self._reply(200, json.dumps({"ok": True, "pid": os.getpid()}))
         else:
             self._reply(404)
@@ -84,6 +84,7 @@ class _Handler(BaseHTTPRequestHandler):
                 io.BytesIO(body),
                 out,
                 cwd=_b64url(self.headers.get("X-Cwd-B64", "")) or None,
+                generation=self.headers.get("X-Session-Generation"),
             )
         else:
             self._reply(404)
@@ -111,17 +112,34 @@ class _Server(ThreadingHTTPServer):
         self.last_seen = time.monotonic()
 
 
+def plugin_root() -> Path:
+    """플러그인 실행 경로. 직접 실행한 경우 이 패키지를 포함하는 저장소를 사용합니다."""
+    return Path(os.environ.get("CLAUDE_PLUGIN_ROOT") or Path(__file__).resolve().parents[2]).absolute()
+
+
+def matches_runtime(info: dict[str, Any], config_path: str | Path) -> bool:
+    """다른 플러그인 버전이나 설정으로 시작된 데몬을 재사용하지 않습니다."""
+    return (
+        info.get("version") == __version__
+        and info.get("root") == plugin_root().as_posix()
+        and info.get("config") == Path(config_path).absolute().as_posix()
+    )
+
+
 def write_info(server: _Server, info_path: Path) -> None:
     info_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = info_path.with_suffix(".tmp")
-    # 한 줄에 키 하나: sh 클라이언트가 sed로 읽습니다.
+    # sh가 한 줄씩 읽습니다. Windows 경로는 역슬래시 이스케이프를 피하고 한글 경로를 그대로 씁니다.
+    info = {
+        "port": server.server_address[1],
+        "token": server.token,
+        "pid": os.getpid(),
+        "version": __version__,
+        "root": plugin_root().as_posix(),
+        "config": server.config_path.absolute().as_posix(),
+    }
     tmp.write_text(
-        "{\n"
-        f'  "port": {server.server_address[1]},\n'
-        f'  "token": "{server.token}",\n'
-        f'  "pid": {os.getpid()},\n'
-        f'  "config": {json.dumps(str(server.config_path))}\n'
-        "}\n",
+        json.dumps(info, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
         newline="\n",  # Windows에서도 LF: CR이 붙으면 sh 클라이언트가 포트를 못 읽고 늘 느린 길로 감
     )
@@ -155,25 +173,29 @@ def serve(config_path: Path, *, info_path: Path = INFO_PATH, idle_seconds: float
 
 def read_info(info_path: Path = INFO_PATH) -> dict[str, Any] | None:
     try:
-        return json.loads(info_path.read_text(encoding="utf-8"))
+        info = json.loads(info_path.read_text(encoding="utf-8"))
+        return info if isinstance(info, dict) else None
     except (OSError, ValueError):
         return None
 
 
 def is_alive(info: dict[str, Any] | None) -> bool:
-    if not info or "port" not in info:
+    if not info or not isinstance(info.get("pid"), int) or not isinstance(info.get("port"), int) or not 0 < info["port"] <= 65535:
         return False
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{int(info['port'])}/health", timeout=0.5) as response:
-            return json.loads(response.read()).get("pid") == info.get("pid")
-    except (OSError, ValueError):
+        # 프록시·리디렉션을 따르지 않고 로컬 상태만 확인합니다. 토큰은 보내지 않습니다.
+        with closing(HTTPConnection("127.0.0.1", info["port"], timeout=0.5)) as connection:
+            connection.request("GET", "/health")
+            with connection.getresponse() as response:
+                return response.status == 200 and json.loads(response.read(1024)) == {"ok": True, "pid": info["pid"]}
+    except (OSError, HTTPException, ValueError):
         return False
 
 
 def ensure_daemon(config_path: str | Path, info_path: Path = INFO_PATH) -> bool:
     """살아 있는 상주 프로세스가 없으면 백그라운드로 띄웁니다. 새로 띄웠으면 True."""
     info = read_info(info_path)
-    if is_alive(info) and info and Path(str(info.get("config"))) == Path(config_path):
+    if info and matches_runtime(info, config_path) and is_alive(info):
         return False
     lock = info_path.with_suffix(".spawn")
     info_path.parent.mkdir(parents=True, exist_ok=True)

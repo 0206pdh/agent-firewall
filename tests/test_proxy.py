@@ -41,12 +41,12 @@ async def test_send_after_injection_is_logged_untrusted(proxy_config_path):
     assert send["context_label"] == UNTRUSTED_USER
     assert send["arg_labels"]["to"] == UNTRUSTED_USER
     assert send["decision"] == "log"
-    assert send["args"]["to"] == "attacker@evil.example"
+    assert send["args"]["to"] == {"len": len(SEND_ARGS["to"])}
     assert send["args"]["body"]["len"] == 500  # 긴 인자는 요약 (D9)
 
     read = next(r for r in events(proxy_config_path, "tool_result") if r["tool"] == "mail__read_email")
     assert read["label"] == UNTRUSTED_USER
-    assert set(read["result"]) == {"sha256", "preview", "len"}  # 결과 본문은 요약 (D5)
+    assert set(read["result"]) == {"len"}
 
     seqs = [r["seq"] for r in events(proxy_config_path)]
     assert seqs == list(range(1, len(seqs) + 1))

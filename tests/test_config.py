@@ -31,7 +31,7 @@ def test_minimal_config_defaults():
     assert mail.args == ["fake_mail.py"] and mail.env == {}
     assert mail.cwd == BASE_DIR
     assert cfg.audit.path == BASE_DIR / "audit.jsonl"
-    assert cfg.audit.full_content is False and cfg.audit.preview_chars == 200
+    assert cfg.audit.full_content is False and cfg.audit.preview_chars == 0
     assert cfg.policy.source_label("mail__anything") == CONSERVATIVE_SOURCE
 
 

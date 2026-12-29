@@ -46,7 +46,7 @@ class UpstreamConfig:
 class AuditConfig:
     path: Path
     full_content: bool = False
-    preview_chars: int = 200
+    preview_chars: int = 0
 
 
 @dataclass(frozen=True)
@@ -316,7 +316,7 @@ def _parse_audit(data: Any, base_dir: Path) -> AuditConfig:
     full_content = audit.get("full_content", False)
     if not isinstance(full_content, bool):
         raise ConfigError(tr("audit.full_content must be true or false.", "audit.full_content는 true 또는 false여야 합니다."))
-    preview_chars = audit.get("preview_chars", 200)
+    preview_chars = audit.get("preview_chars", 0)
     if not isinstance(preview_chars, int) or isinstance(preview_chars, bool) or preview_chars < 0:
         raise ConfigError(tr("audit.preview_chars must be a non-negative integer.", "audit.preview_chars는 0 이상의 정수여야 합니다."))
     return AuditConfig(path=_resolve(audit["path"], base_dir), full_content=full_content, preview_chars=preview_chars)

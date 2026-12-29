@@ -7,24 +7,24 @@ principals:
 
 defaults:
   source: { integrity: untrusted, readers: [user] }   # 정책에 없는 MCP 도구의 결과
-  sink:   { on_violation: ask_user }                  # 정책에 없는 MCP 도구를 오염된 맥락에서 호출
+  sink:   { on_violation: ask_user }                  # 미등록 도구의 맥락이나 인자가 비신뢰 또는 비공개
 
 sinks:
   # 셸은 외부로 보낼 수 있는 명령(curl, wget, scp, git push, gh 등)일 때만 검사합니다.
   builtin__Bash:
     args:
-      command: { require_readers: public }   # 비밀이나 비공개 데이터를 본 뒤에는 밖으로 보내는 명령에 승인
+      command: { require_integrity: trusted, require_readers: public }   # 비밀이나 비공개 데이터를 본 뒤에는 밖으로 보내는 명령에 승인
     on_violation: ask_user
   builtin__PowerShell:
     args:
-      command: { require_readers: public }
+      command: { require_integrity: trusted, require_readers: public }
     on_violation: ask_user
   builtin__WebFetch:
     args:
-      url:    { require_readers: public }     # URL에 비밀을 실어 보내는 유출 경로
+      url:    { require_integrity: trusted, require_readers: public }     # URL에 비밀을 실어 보내는 유출 경로
       prompt: { require_readers: public }
     on_violation: ask_user
   builtin__WebSearch:
     args:
-      query:  { require_readers: public }
+      query:  { require_integrity: trusted, require_readers: public }
     on_violation: ask_user
