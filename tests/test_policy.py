@@ -70,9 +70,10 @@ def test_require_readers_public_and_list():
     assert evaluate("share__doc", {"doc": "x"}, TRUSTED_PUBLIC).action is Action.ALLOW
 
 
-def test_unlisted_tool_needs_untrusted_context():
-    assert evaluate("shell__run", {"command": "ls"}, TRUSTED_USER).action is Action.ALLOW
-    d = evaluate("shell__run", {"command": "ls"}, UNTRUSTED_USER)
+@pytest.mark.parametrize("label", [TRUSTED_USER, UNTRUSTED_USER, Label(Integrity.UNTRUSTED, Readers.public())])
+def test_unlisted_tool_checks_context_and_arguments_independently(label):
+    assert POLICY.evaluate("other__tool", {}, {}, label).action is Action.ASK_USER
+    d = POLICY.evaluate("other__tool", {"value": "x"}, {"value": label}, TRUSTED_PUBLIC)
     assert d.action is Action.ASK_USER and d.rule == DEFAULT_SINK_RULE
 
 
