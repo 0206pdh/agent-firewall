@@ -314,7 +314,7 @@ Alpha. Built and tested on Windows 11 with Claude Code 2.1.346 to 2.1.355; marke
 | 2 | Policy enforcement, approvals via MCP elicitation | ✅ done |
 | 3 | Handles and isolated extraction | ✅ done |
 | 4 | Claude Code plugin: skills and built-in tools, secret protection, handle mode, self-protection, fingerprint pinning | ✅ done |
-| 4.5 | [Security stabilization](PROJECT_REVIEW.ko.md) covering default policy, audit logs, approvals and evaluation isolation | tested locally, live client checks pending |
+| 4.5 | [Security stabilization](PROJECT_REVIEW.ko.md) covering default policy, audit logs, approvals and evaluation isolation | ✅ done |
 | 5 | Evaluation on AgentDojo and real skills, public demo | planned |
 | 6 | Codex, Cursor and Gemini CLI adapters; policy packs (GitHub, Slack, browser, ...) | planned |
 
