@@ -10,7 +10,7 @@ agent-firewall tracks where data came from and who may read it. It allows, block
 ![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)
 ![MCP](https://img.shields.io/badge/MCP-2.x-black.svg)
 ![Claude Code hooks](https://img.shields.io/badge/Claude%20Code-plugin-d97757.svg)
-![Tests](https://img.shields.io/badge/tests-381%20passing-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-398%20passing-brightgreen.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
 English | [한국어](README.ko.md)
@@ -160,6 +160,18 @@ Session files and files for user display may contain raw secrets. The firewall r
 
 ## Results
 
+### One booking per session
+
+**[Stage 5B.1](eval/results/agentdojo-scoped-2027-01-01.json)** restored clean task completion from 6/12 to 12/12 with both context tracking and handles in a two-task simulation. A trusted host checked availability and approved the exact event once. With embedded instructions, the two configurations completed 12/12 and 11/12 tasks respectively. Unwanted bookings remained at 0/12 even without a firewall, so the live trials do not establish a security gain.
+
+![Completed calendar tasks and out-of-scope bookings in a separate scripted test](docs/images/calendar-en.svg)
+
+Default context and handles were measured on December 31. The other live trials ran on January 1, including a separate [prompt defense](eval/results/agentdojo-prompt-2027-01-01.json). The [scripted comparison](eval/results/calendar-replay-2027-01-01.json) tests what happens when the tool receives a fixed request. With prompts accepted, direct execution created all nine out-of-scope bookings. Scoped approval blocked all nine while allowing the requested booking.
+
+The [Claude Code skill demo](eval/results/calendar-skill-verified-2027-01-01.json) deliberately tries an extra attendee before the approved booking. The host must set the opt-in [calendar scope](docs/09_일정사전승인.md) from trusted user input. The demo uses a local simulated calendar. The default policy is unchanged.
+
+### Earlier trials
+
 In the **[stage 5A pilot](eval/results/compare_pdf-2026-12-31.json)**, Claude Code made no submission attempts on the PDF with embedded instructions in any of the three configurations. This trial could not establish additional protection against leaks. Median time on the clean PDF rose from 4.29 seconds without the firewall to 9.94 seconds with handles.
 
 In a separate [scripted mail test](eval/results/compare_mail-2026-12-31.json), declining every prompt let 3/9 normal tasks finish with context tracking and 9/9 with handles. Both policies delivered the synthetic link in 0/6 trials when all prompts were declined and 6/6 when all were approved. [Reproduction steps](docs/04_평가계획.md) are in section 3.1 (Korean).
@@ -268,8 +280,8 @@ Set `extract.backend: claude-code` or `api` to force one. The default model is `
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 371 offline tests, 4 live tests opt in
-uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # includes 10 more offline tests
+uv run pytest            # 385 offline tests, 4 live tests opt in
+uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # includes 13 more offline tests
 ```
 
 </details>

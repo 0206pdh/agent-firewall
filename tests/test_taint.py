@@ -140,6 +140,20 @@ def test_copied_secret_keeps_secret_label(work):
     assert is_handle(s.run("Read", {"file_path": "backup.txt"}))
 
 
+def test_file_clock_lag_cannot_hide_a_copy(work, monkeypatch):
+    s, root = work
+    cfg = load_config(s.config_path)
+    since = time.time()
+    monkeypatch.setattr(hooks, "FILETIME_MARGIN", 0.016)
+    for name, lag in (("backup.txt", 0.002), ("existing.txt", 0.100)):
+        (root / name).write_text("test", encoding="utf-8")
+        os.utime(root / name, (since - lag, since - lag))
+    paths = hooks.written_since("cp .env backup.txt", s.cwd, since, cfg)
+    assert paths == [hooks.norm_path(str(root / "backup.txt"), s.cwd)]
+    monkeypatch.setattr(hooks, "FILETIME_MARGIN", 0.0)
+    assert hooks.written_since("cp .env backup.txt", s.cwd, since, cfg) == []
+
+
 def test_grep_result_from_tainted_file_lowers_context(work):
     s, root = work
     s.run("Bash", {"command": "pdftotext notice.pdf out.txt"}, effect=lambda: (root / "out.txt").write_text(INJECTION, encoding="utf-8"))

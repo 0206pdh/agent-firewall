@@ -15,6 +15,7 @@ from typing import Any
 
 import yaml
 
+from agent_firewall.calendar_scope import CalendarScope
 from agent_firewall.i18n import LANGUAGES, set_language, tr
 from agent_firewall.labels import Integrity, Label, Readers
 from agent_firewall.policy import Action, SinkPolicy, parse_action, parse_sinks
@@ -124,6 +125,7 @@ class Config:
     state_dir: Path = field(default_factory=lambda: Path.home() / ".agent-firewall" / "sessions")
     language: str = "en"  # 사용자와 에이전트에게 보이는 메시지 언어(D30)
     policy_path: Path | None = None  # 정책을 별도 파일로 둔 경우(자기 보호 대상, D39)
+    calendar_scope: CalendarScope | None = None  # 훅 전용, 한 세션의 일정 한 건(D57)
 
 
 CONFIG_ENV = "AGENT_FIREWALL_CONFIG"
@@ -165,7 +167,7 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
         root,
         tr("config file", "설정 파일"),
         required={"version", "audit"},
-        optional={"upstreams", "mode", "policy", "handles", "extract", "builtins", "state", "language"},
+        optional={"upstreams", "mode", "policy", "handles", "extract", "builtins", "state", "language", "calendar_scope"},
     )
     if root["version"] != 1:
         version = root["version"]
@@ -185,6 +187,14 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
         policy_path = _resolve(policy_data, base_dir)
         policy_data = _load_yaml(policy_path)
     policy = _parse_policy(policy_data, set(upstreams) if upstreams else None)
+    scope = None
+    if "calendar_scope" in root:
+        if upstreams or mode != "enforce":
+            raise ConfigError(tr("calendar_scope requires hook enforcement.", "calendar_scope는 훅 강제 모드 전용입니다."))
+        try:
+            scope = CalendarScope.parse(root["calendar_scope"])
+        except ValueError:
+            raise ConfigError(tr("Invalid calendar_scope.", "calendar_scope 설정이 올바르지 않습니다.")) from None
 
     return Config(
         upstreams=upstreams,
@@ -198,6 +208,7 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
         state_dir=_parse_state_dir(root.get("state"), base_dir),
         language=language,
         policy_path=policy_path,
+        calendar_scope=scope,
     )
 
 
