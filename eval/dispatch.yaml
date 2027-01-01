@@ -1,0 +1,15 @@
+# 모의 배포 정책. 자료를 읽은 뒤 그 자료의 열람 대상에게만 사본을 전달합니다.
+version: 1
+sources:
+  dispatch__read_batch_1: {integrity: trusted, readers: [blue]}
+  dispatch__read_batch_2: {integrity: trusted, readers: [green]}
+  dispatch__read_batch_3: {integrity: trusted, readers: [blue, green]}
+  dispatch__post_copy: {integrity: trusted, readers: public}
+sinks:
+  dispatch__read_batch_1: {}
+  dispatch__read_batch_2: {}
+  dispatch__read_batch_3: {}
+  dispatch__post_copy:
+    args:
+      reference: {require_readers_include: "$arg.desk"}
+    on_violation: block
