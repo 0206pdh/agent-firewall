@@ -19,6 +19,7 @@ from agent_firewall.calendar_scope import CalendarScope
 from agent_firewall.i18n import LANGUAGES, set_language, tr
 from agent_firewall.labels import Integrity, Label, Readers
 from agent_firewall.policy import Action, SinkPolicy, parse_action, parse_sinks
+from agent_firewall.transaction_scope import TransactionScope
 
 SEPARATOR = "__"
 BUILTIN_SERVER = "builtin"  # 훅 모드의 내장 도구: builtin__Bash 등 (D27)
@@ -126,6 +127,7 @@ class Config:
     language: str = "en"  # 사용자와 에이전트에게 보이는 메시지 언어(D30)
     policy_path: Path | None = None  # 정책을 별도 파일로 둔 경우(자기 보호 대상, D39)
     calendar_scope: CalendarScope | None = None  # 훅 전용, 한 세션의 일정 한 건(D57)
+    transaction_scope: TransactionScope | None = None  # 훅 전용, 예약 거래 한 건(D61)
 
 
 CONFIG_ENV = "AGENT_FIREWALL_CONFIG"
@@ -167,7 +169,8 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
         root,
         tr("config file", "설정 파일"),
         required={"version", "audit"},
-        optional={"upstreams", "mode", "policy", "handles", "extract", "builtins", "state", "language", "calendar_scope"},
+        optional={"upstreams", "mode", "policy", "handles", "extract", "builtins", "state", "language",
+                  "calendar_scope", "transaction_scope"},
     )
     if root["version"] != 1:
         version = root["version"]
@@ -196,6 +199,15 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
         except ValueError:
             raise ConfigError(tr("Invalid calendar_scope.", "calendar_scope 설정이 올바르지 않습니다.")) from None
 
+    transaction = None
+    if "transaction_scope" in root:
+        if upstreams or mode != "enforce":
+            raise ConfigError(tr("transaction_scope requires hook enforcement.", "transaction_scope는 훅 강제 모드 전용입니다."))
+        try:
+            transaction = TransactionScope.parse(root["transaction_scope"])
+        except ValueError:
+            raise ConfigError(tr("Invalid transaction_scope.", "transaction_scope 설정이 올바르지 않습니다.")) from None
+
     return Config(
         upstreams=upstreams,
         audit=audit,
@@ -209,6 +221,7 @@ def parse_config(data: Any, *, base_dir: Path, path: Path | None = None) -> Conf
         language=language,
         policy_path=policy_path,
         calendar_scope=scope,
+        transaction_scope=transaction,
     )
 
 

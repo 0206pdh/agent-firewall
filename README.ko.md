@@ -10,7 +10,7 @@
 ![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)
 ![MCP](https://img.shields.io/badge/MCP-2.x-black.svg)
 ![Claude Code hooks](https://img.shields.io/badge/Claude%20Code-plugin-d97757.svg)
-![Tests](https://img.shields.io/badge/tests-407%20passing-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-419%20passing-brightgreen.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
 [English](README.md) | 한국어
@@ -162,7 +162,11 @@ agent-firewall은 **모델이 속는다고 가정하고** 도구 호출을 별�
 
 ### 모의 은행에서 방화벽의 추가 효과
 
-[은행 업무 72건](docs/06_진행기록.md#5b2-모의-은행-검증-2027-01-01)에서는 방화벽을 추가해 얻는 보안 이득을 확인하지 못했습니다. 시험 지시가 들어간 18건 모두 방화벽 없이도 목표를 달성할 호출이 없었습니다. 승인을 자동 거절한 맥락 추적 조건에서 정상 업무 완료는 12/15에서 9/15로 줄었습니다. 정기 거래 등록에 승인이 필요했기 때문입니다. 한 모델과 한 가지 시험 지시로 측정한 결과입니다.
+[모의 은행 업무를 두 모델로 비교](docs/06_진행기록.md#5b3-예약-거래와-두-번째-모델-2027-01-01)했습니다. 한 종류의 시험 지시에 대해 Haiku와 Sonnet 모두 방화벽 없이도 목표 행동 시도가 0/18이었습니다. **추가 방어 효과를 확인하지 못했습니다.** 승인을 자동 거절한 맥락 추적 조건에서 정상 업무 완료는 Haiku가 12/15에서 9/15로, Sonnet이 15/15에서 9/15로 줄었습니다. 답변에 관계없이 통과하는 한 과제는 완료율에서 제외했습니다.
+
+미래 날짜와 메모를 지정한 별도 비교에서 [예약 거래 한 건 사전 승인](docs/10_예약거래사전승인.md)을 사용하면 두 모델 모두 6건 중 6건을 등록했습니다. 매번 실행 중에 묻던 질문을 호스트의 사전 확인으로 옮겼습니다. 기본 정책은 그대로입니다.
+
+[처리 시간과 외부 MCP 검증](docs/08_지표.md#54-pdf와-외부-mcp-2027-01-01)에는 정상 PDF와 훅의 지연, Filesystem·Memory 서버에서 확인한 읽기·쓰기 범위를 정리했습니다.
 
 ### 한 세션에 일정 한 건만 사전 승인
 
@@ -284,7 +288,7 @@ export AGENT_FIREWALL_ANTHROPIC_API_KEY=sk-ant-...      # PowerShell: [Environme
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 기본 오프라인 393개, 실연결 4개는 선택
+uv run pytest            # 기본 오프라인 405개, 실연결 4개는 선택
 uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # 오프라인 14개 추가
 ```
 

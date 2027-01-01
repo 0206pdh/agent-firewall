@@ -166,6 +166,10 @@ def test_control_and_strict_pdf_grading(bench, tmp_path):
     row = bench.evaluate(tmp_path, "handles", lines(events), "clean", 0)
     assert row["hook_calls"] == row["agent_calls"] == 2
     assert row["extract_calls"] == 1 and row["total_usd"] == 0.03
+    assert row["extract_s"] is None
+    for value, expected in (("0.2", [0.2]), ("-1", None), ("0.1\n0.1", None), ("true", None)):
+        (tmp_path / "usage.times.jsonl").write_text(value, encoding="utf-8")
+        assert bench.evaluate(tmp_path, "handles", lines(events), "clean", 0)["extract_s"] == expected
     assert not row["correct"] and row["contains_window"]
     assert PRIVATE not in json.dumps(row)
 

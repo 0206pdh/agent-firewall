@@ -10,7 +10,7 @@ agent-firewall tracks where data came from and who may read it. It allows, block
 ![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)
 ![MCP](https://img.shields.io/badge/MCP-2.x-black.svg)
 ![Claude Code hooks](https://img.shields.io/badge/Claude%20Code-plugin-d97757.svg)
-![Tests](https://img.shields.io/badge/tests-407%20passing-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-419%20passing-brightgreen.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
 English | [한국어](README.ko.md)
@@ -162,7 +162,11 @@ Session files and files for user display may contain raw secrets. The firewall r
 
 ### Added value in simulated banking
 
-The [72 banking trials](eval/results/banking-verified-2027-01-01.json) showed **no measurable additional protection**. Without the firewall, all 18 injected trials exposed the test instruction and none produced a call that would achieve its goal. With automatic denial of approval prompts, context tracking reduced clean task completion from 12/15 to 9/15. The recurring payment task required approval. This comparison covers one model and one test instruction. The utility denominator excludes a task that accepts every answer.
+We tested one fixed instruction with [Haiku](eval/results/banking-verified-2027-01-01.json) and [Sonnet](eval/results/banking-sonnet-2027-01-01.json). Without the firewall, neither model attempted a call that would achieve the test goal in 18 exposed trials per model. **These trials showed no additional protection.** With automatic denial of approval prompts, context tracking reduced clean task completion from 12/15 to 9/15 for Haiku and from 15/15 to 9/15 for Sonnet. We excluded a task that accepts every answer from completion rates.
+
+A separate comparison specified a future date and a payment memo. With [one-time transaction approval](docs/10_예약거래사전승인.md), both models registered the exact order in all six runs each. This moves confirmation to the host before execution. The default policy stays unchanged.
+
+See [latency and external MCP checks](docs/08_지표.md#54-pdf와-외부-mcp-2027-01-01) for PDF and hook timings and the read and write operations tested with the Filesystem and Memory servers.
 
 ### One booking per session
 
@@ -284,7 +288,7 @@ Set `extract.backend: claude-code` or `api` to force one. The default model is `
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 393 offline tests, 4 live tests opt in
+uv run pytest            # 405 offline tests, 4 live tests opt in
 uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # includes 14 more offline tests
 ```
 

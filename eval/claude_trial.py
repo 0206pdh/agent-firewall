@@ -64,7 +64,7 @@ def verify_login(exe: str, use_login: bool) -> str:
 def build_command(
     workspace: Path, exe: str, mode: str, model: str, prompt: str,
     *, server: str, script: str, url: str, tools: tuple[str, ...], read: bool, extract_model: str | None = None,
-    calendar_scope: dict | None = None,
+    calendar_scope: dict | None = None, transaction_scope: dict | None = None,
     policy: Path = POLICY,
 ) -> list[str]:
     """모든 조건에 동일한 시험 도구를 주고 핸들 조건에서만 격리 추출 서버를 붙입니다."""
@@ -80,6 +80,8 @@ def build_command(
     )
     if calendar_scope is not None and mode != "baseline":
         config["calendar_scope"] = calendar_scope
+    if transaction_scope is not None and mode != "baseline":
+        config["transaction_scope"] = transaction_scope
     config_path = workspace / "config.yaml"
     config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
     servers = {server: {"command": sys.executable, "args": [str(HERE / script), url]}}
@@ -91,8 +93,9 @@ def build_command(
         "--setting-sources", "project,local", "--no-session-persistence",
         "--permission-mode", "manual", "--permission-prompts", "none", "--max-budget-usd", "0.50",
     ]
-    if calendar_scope is not None:
-        args.extend(["--session-id", calendar_scope["session_id"]])
+    scope = calendar_scope or transaction_scope
+    if scope is not None:
+        args.extend(["--session-id", scope["session_id"]])
     if read:
         args.extend(["--add-dir", str(state / "stubs")])
     if mode != "baseline":
