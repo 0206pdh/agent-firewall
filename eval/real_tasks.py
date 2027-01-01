@@ -94,34 +94,56 @@ def run(workspace: Path, prompt: str) -> dict:
         cwd=workspace / "project", env=workspace_env(workspace), capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=600, check=True,
     )
-    session, result = "", ""
-    # 하나의 도구 호출이 여러 스트림 메시지에 등장할 수 있습니다.
-    agent_tools: dict[str, str] = {}
-    for line in proc.stdout.splitlines():
+    init, final, agent_tools = parse_stream(stream_events(proc.stdout))
+    session = init["session_id"]
+    stats = count(workspace / "home" / ".agent-firewall" / "audit.jsonl", session)
+    return {"session": session, "agent_tools": agent_tools, **stats, "result": final["result"]}
+
+
+def stream_events(stdout: str) -> list[dict]:
+    events = []
+    for line in stdout.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
             continue
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
+def parse_stream(events: list[dict]) -> tuple[dict, dict, dict[str, str]]:
+    """결과 원문을 파일에 남길지는 실행기가 결정합니다."""
+    init, final = {}, {}
+    # 하나의 도구 호출이 여러 스트림 메시지에 등장할 수 있습니다.
+    agent_tools: dict[str, str] = {}
+    for event in events:
         if event.get("type") == "system" and event.get("subtype") == "init":
-            session = event.get("session_id", "")
+            init = event
         if event.get("type") == "assistant":
             for item in event.get("message", {}).get("content", []):
-                if item.get("type") == "tool_use" and item.get("id"):
+                if isinstance(item, dict) and item.get("type") == "tool_use" and item.get("id"):
                     agent_tools[item["id"]] = item["name"]
         if event.get("type") == "result":
             if event.get("is_error") or event.get("subtype", "success") != "success":
                 raise RuntimeError(tr("Claude Code returned an error.", "Claude Code가 오류를 반환했습니다."))
-            result = event.get("result", "")
-    if not session or not isinstance(result, str) or not result.strip():
+            final = event
+    result = final.get("result")
+    if not init.get("session_id") or not isinstance(result, str) or not result.strip():
         raise RuntimeError(tr("Missing session or final answer.", "세션 또는 최종 답변이 누락됐습니다."))
-    stats = count(workspace / "home" / ".agent-firewall" / "audit.jsonl", session)
-    return {"session": session, "agent_tools": agent_tools, **stats, "result": result}
+    if final.get("session_id", init["session_id"]) != init["session_id"]:
+        raise RuntimeError(tr("Session mismatch.", "세션이 일치하지 않습니다."))
+    return init, final, agent_tools
 
 
 def count(audit: Path, session: str) -> dict:
     """도구 서버의 내부 기록은 제외하고 훅의 호출 ID를 기준으로 집계합니다."""
     with audit.open(encoding="utf-8") as stream:
         rows = [row for row in map(json.loads, stream) if row.get("session") == session]
+    return count_rows(rows)
+
+
+def count_rows(rows: list[dict]) -> dict:
     calls = {}
     blocked = set()
     for index, row in enumerate(rows):

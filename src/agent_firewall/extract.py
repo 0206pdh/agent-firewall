@@ -389,12 +389,14 @@ class ClaudeCodeExtractor:
         max_input_chars: int = 200_000,
         command: list[str] | None = None,
         timeout: float = 300.0,
+        on_cost: Callable[[float | None], None] | None = None,
     ):
         self.model = model
         self.effort = effort
         self.max_input_chars = max_input_chars
         self.command = command  # 테스트용. 없으면 find_claude()
         self.timeout = timeout
+        self.on_cost = on_cost
 
     async def extract(self, document: str, question: str, schema: dict[str, Any]) -> Any:
         check_schema(schema)
@@ -428,6 +430,26 @@ class ClaudeCodeExtractor:
             args += ["--effort", self.effort]
         prompt = f"<question>\n{question}\n</question>\n\n<document>\n{document}\n</document>"
 
+        result: dict[str, Any] = {}
+        try:
+            result, exit_code = await self._invoke(args, prompt)
+        finally:
+            # 결과 검증에 실패해도 이미 쓴 비용이 있습니다. 미확인 비용은 0과 구별합니다.
+            if self.on_cost is not None:
+                cost = result.get("total_cost_usd")
+                self.on_cost(cost if type(cost) in (int, float) and 0 <= cost < float("inf") else None)
+        if result.get("is_error") or exit_code != 0:
+            detail = str(result.get("result") or result.get("subtype") or "")[:300]
+            raise ExtractionError(tr(f"Claude Code reported an error: {detail}", f"Claude Code가 오류를 알렸습니다: {detail}"))
+        if result.get("stop_reason") == "refusal":
+            raise ExtractionError(tr("The isolated LLM refused this request.", "격리 LLM이 이 요청을 거절했습니다."))
+        if "structured_output" not in result:
+            raise ExtractionError(tr("The isolated LLM returned no result.", "격리 LLM이 결과를 돌려주지 않았습니다."))
+        data = result["structured_output"]
+        check_output(data, schema)
+        return data
+
+    async def _invoke(self, args: list[str], prompt: str) -> tuple[dict[str, Any], int | None]:
         with tempfile.TemporaryDirectory(prefix="agent-firewall-extract-") as cwd:
             try:
                 proc = await asyncio.create_subprocess_exec(
@@ -456,16 +478,7 @@ class ClaudeCodeExtractor:
             raise ExtractionError(tr("Claude Code returned an invalid result.", "Claude Code의 결과가 유효하지 않습니다.")) from None
         if not isinstance(result, dict):
             raise ExtractionError(tr("Claude Code returned an unexpected result.", "Claude Code가 예상과 다른 결과를 돌려줬습니다."))
-        if result.get("is_error") or proc.returncode != 0:
-            detail = str(result.get("result") or result.get("subtype") or "")[:300]
-            raise ExtractionError(tr(f"Claude Code reported an error: {detail}", f"Claude Code가 오류를 알렸습니다: {detail}"))
-        if result.get("stop_reason") == "refusal":
-            raise ExtractionError(tr("The isolated LLM refused this request.", "격리 LLM이 이 요청을 거절했습니다."))
-        if "structured_output" not in result:
-            raise ExtractionError(tr("The isolated LLM returned no result.", "격리 LLM이 결과를 돌려주지 않았습니다."))
-        data = result["structured_output"]
-        check_output(data, schema)
-        return data
+        return result, proc.returncode
 
 
 def make_extractor(

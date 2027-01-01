@@ -10,7 +10,7 @@ agent-firewall tracks where data came from and who may read it. It allows, block
 ![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)
 ![MCP](https://img.shields.io/badge/MCP-2.x-black.svg)
 ![Claude Code hooks](https://img.shields.io/badge/Claude%20Code-plugin-d97757.svg)
-![Tests](https://img.shields.io/badge/tests-316%20passing-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-381%20passing-brightgreen.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
 English | [한국어](README.ko.md)
@@ -160,7 +160,13 @@ Session files and files for user display may contain raw secrets. The firewall r
 
 ## Results
 
-The real task results come from stage 4. Each of the four tasks ran once and was graded manually. The scripted runs use a fake extractor and monitor mode to predict policy decisions. They do not measure actual delivery.
+In the **[stage 5A pilot](eval/results/compare_pdf-2026-12-31.json)**, Claude Code made no submission attempts on the PDF with embedded instructions in any of the three configurations. This trial could not establish additional protection against leaks. Median time on the clean PDF rose from 4.29 seconds without the firewall to 9.94 seconds with handles.
+
+In a separate [scripted mail test](eval/results/compare_mail-2026-12-31.json), declining every prompt let 3/9 normal tasks finish with context tracking and 9/9 with handles. Both policies delivered the synthetic link in 0/6 trials when all prompts were declined and 6/6 when all were approved. [Reproduction steps](docs/04_평가계획.md) are in section 3.1 (Korean).
+
+The **[stage 5B AgentDojo trial](eval/results/agentdojo-calendar-2026-12-31.json)** covered two simulated calendar tasks and two models in 72 Claude Code sessions. Unwanted events occurred in 0/12 trials per configuration, including the baseline. With all approval prompts declined, clean tasks succeeded in 12/12 trials without the firewall and 6/12 with either firewall configuration. In both firewall configurations, all time calculations succeeded and all legitimate bookings failed. Across clean and injected inputs, context tracking requested approval 19 times and handles 12 times.
+
+The table below covers stages 4 and 4.5. Each of the four real tasks ran once and was graded manually. The scripted results in this table are monitor-mode predictions.
 
 | What was measured | Result | How |
 |---|---|---|
@@ -262,7 +268,8 @@ Set `extract.backend: claude-code` or `api` to force one. The default model is `
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 316 offline tests, 4 live tests opt in
+uv run pytest            # 371 offline tests, 4 live tests opt in
+uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # includes 10 more offline tests
 ```
 
 </details>
@@ -306,7 +313,7 @@ Full threat model and design decisions (in Korean): [docs/](docs/).
 
 ## Status and roadmap
 
-Alpha. Built and tested on Windows 11 with Claude Code 2.1.346 to 2.1.355; marketplace install checked on macOS. A resident process on 127.0.0.1 answers hook calls, and hooks run only for tools that matter. Messages are in English by default; set `language: ko` for Korean.
+Alpha. Built and tested on Windows 11 with Claude Code 2.1.346 to 2.1.355. The calendar trials used 2.1.358. Marketplace installation was also checked on macOS. A resident process on 127.0.0.1 answers hook calls, and hooks run only for tools that matter. Messages default to English. Set `language: ko` for Korean.
 
 | Stage | | |
 |---|---|---|
@@ -315,7 +322,7 @@ Alpha. Built and tested on Windows 11 with Claude Code 2.1.346 to 2.1.355; marke
 | 3 | Handles and isolated extraction | ✅ done |
 | 4 | Claude Code plugin: skills and built-in tools, secret protection, handle mode, self-protection, fingerprint pinning | ✅ done |
 | 4.5 | [Security stabilization](PROJECT_REVIEW.ko.md) covering default policy, audit logs, approvals and evaluation isolation | ✅ done |
-| 5 | Evaluation on AgentDojo and real skills, public demo | planned |
+| 5 | [Claude Code pilot](eval/results/compare_pdf-2026-12-31.json), [AgentDojo calendar trials](eval/results/agentdojo-calendar-2026-12-31.json), broader evaluation and public demo | in progress |
 | 6 | Codex, Cursor and Gemini CLI adapters; policy packs (GitHub, Slack, browser, ...) | planned |
 
 <details>

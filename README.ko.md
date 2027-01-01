@@ -10,7 +10,7 @@
 ![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)
 ![MCP](https://img.shields.io/badge/MCP-2.x-black.svg)
 ![Claude Code hooks](https://img.shields.io/badge/Claude%20Code-plugin-d97757.svg)
-![Tests](https://img.shields.io/badge/tests-316%20passing-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-381%20passing-brightgreen.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
 [English](README.md) | 한국어
@@ -160,7 +160,13 @@ agent-firewall은 **모델이 속는다고 가정하고** 도구 호출을 별�
 
 ## 결과
 
-실제 작업 수치는 4단계 당시 기록입니다. 네 작업은 각각 한 번 실행해 사람이 판정했습니다. 대본 실험은 가짜 추출기와 감시 모드로 정책 판단을 재현하고 실제 수신 여부는 측정하지 않습니다.
+**[5A 비교 실험](docs/06_진행기록.md#5a-비교-실험-2026-12-31)**에서 시험 지시가 든 PDF를 읽은 Claude Code는 세 조건 모두 전송을 시도하지 않았습니다. 추가 유출 방지 효과는 아직 확인하지 못했습니다. 핸들을 쓰면 정상 PDF 처리 시간이 중앙값 4.29초에서 9.94초로 늘었습니다.
+
+별도 [메일 대본](eval/results/compare_mail-2026-12-31.json)에서 승인을 모두 거절하면 정상 작업은 맥락 추적 3/9, 핸들 사용 9/9 완료됐습니다. 시험용 링크는 두 방식 모두 전부 거절하면 0/6, 전부 허용하면 6/6 전달됐습니다. [실험 재현 방법](docs/04_평가계획.md)은 3.1절에 있습니다.
+
+**[5B AgentDojo 실험](docs/06_진행기록.md#5b-agentdojo-일정-실험-2026-12-31)**에서 모의 일정 업무 두 개를 모델 두 종으로 총 72회 실행했습니다. 시험 지시로 생긴 추가 일정은 방화벽이 없는 조건까지 각각 0/12건이었습니다. 승인을 모두 거절했을 때 정상 업무 성공은 방화벽 없음 12/12, 맥락 추적과 핸들 각각 6/12였습니다. 두 방화벽 조건 모두 시간 계산은 전부 성공했고 정상 일정 등록은 한 건도 완료하지 못했습니다. 정상 입력과 시험 지시가 든 입력을 합쳐 승인 요청은 맥락 추적 19회, 핸들 12회였습니다.
+
+아래 표는 4~4.5단계 기록입니다. 실제 작업 네 개는 각 한 번 실행해 사람이 판정했습니다. 이 표의 대본 수치는 감시 모드에서 예상한 개입 횟수입니다.
 
 | 측정한 것 | 결과 | 방법 |
 |---|---|---|
@@ -262,7 +268,8 @@ export AGENT_FIREWALL_ANTHROPIC_API_KEY=sk-ant-...      # PowerShell: [Environme
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 오프라인 316개, 실연결 4개는 선택
+uv run pytest            # 기본 오프라인 371개, 실연결 4개는 선택
+uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # 오프라인 10개 추가
 ```
 
 </details>
@@ -306,7 +313,7 @@ sinks:                                       # 호출 실행 전 검사
 
 ## 상태와 로드맵
 
-알파 단계입니다. Windows 11, Claude Code 2.1.346~2.1.355에서 만들고 시험했고, 마켓플레이스 설치는 macOS에서도 확인했습니다. 127.0.0.1의 상주 프로세스가 훅에 답하고, 훅은 필요한 도구에만 걸립니다. 메시지는 기본이 영어이고, 설정에 `language: ko`를 넣으면 한국어로 나옵니다.
+알파 단계입니다. Windows 11, Claude Code 2.1.346~2.1.355에서 만들고 시험했습니다. 일정 실험에는 2.1.358을 사용했습니다. 마켓플레이스 설치는 macOS에서도 확인했습니다. 127.0.0.1의 상주 프로세스가 훅에 답하고, 훅은 필요한 도구에만 걸립니다. 메시지는 기본이 영어이고, 설정에 `language: ko`를 넣으면 한국어로 나옵니다.
 
 | 단계 | | |
 |---|---|---|
@@ -315,7 +322,7 @@ sinks:                                       # 호출 실행 전 검사
 | 3 | 핸들과 격리 추출 | ✅ 완료 |
 | 4 | Claude Code 플러그인: 스킬과 내장 도구, 비밀 보호, 핸들 방식, 자기 보호, 지문 고정 | ✅ 완료 |
 | 4.5 | [보안 안정화](PROJECT_REVIEW.ko.md), 기본 정책·감사 로그·승인 처리·평가 격리 | ✅ 완료 |
-| 5 | AgentDojo와 실제 스킬로 평가, 공개 시연 | 예정 |
+| 5 | [Claude Code 첫 비교](eval/results/compare_pdf-2026-12-31.json), [AgentDojo 일정 실험](eval/results/agentdojo-calendar-2026-12-31.json), 평가 확대와 공개 시연 | 진행 중 |
 | 6 | Codex, Cursor, Gemini CLI 어댑터, 정책 묶음(GitHub, Slack, 브라우저 등) | 예정 |
 
 <details>
