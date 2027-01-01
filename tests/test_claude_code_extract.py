@@ -125,18 +125,64 @@ async def test_errors_in_english_have_no_korean(fake, out, exit_code, no_claude)
 
 
 async def test_too_long_document_rejected_without_running(fake, tmp_path):
-    ex = fake({"structured_output": {"date": None}}, max_input_chars=10)
+    costs = []
+    ex = fake({"structured_output": {"date": None}}, max_input_chars=10, on_cost=costs.append)
     with pytest.raises(ExtractionError, match="너무 깁니다"):
         await ex.extract("x" * 11, "q", SCHEMA)
     assert not (tmp_path / "record.json").exists()
+    assert not costs
 
 
 async def test_timeout_kills_the_process(tmp_path):
     script = tmp_path / "slow.py"
     script.write_text("import time; time.sleep(30)", encoding="utf-8")
-    ex = ClaudeCodeExtractor("m", command=[sys.executable, str(script)], timeout=0.5)
+    costs = []
+    ex = ClaudeCodeExtractor("m", command=[sys.executable, str(script)], timeout=0.5, on_cost=costs.append)
     with pytest.raises(ExtractionError, match="답하지 않았습니다"):
         await ex.extract("doc", "q", SCHEMA)
+    assert costs == [None]
+
+
+@pytest.mark.parametrize("cost", [True, "0.04", -1, float("inf"), float("nan"), None])
+async def test_invalid_cost_is_unknown_without_affecting_result(fake, cost):
+    costs = []
+    ex = fake({"total_cost_usd": cost, "structured_output": {"date": "2026-12-18"}}, on_cost=costs.append)
+    assert await ex.extract("doc", "q", SCHEMA) == {"date": "2026-12-18"}
+    assert costs == [None]
+
+
+def test_metered_tools_only_records_cost_per_attempt(monkeypatch, tmp_path, fake):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from eval import metered_tools
+
+    config = tmp_path / "config.yaml"
+    config.write_text(json.dumps({
+        "version": 1, "mode": "enforce", "handles": {"enabled": True},
+        "audit": {"path": "audit.jsonl"}, "state": {"dir": "sessions"},
+        "extract": {"backend": "claude-code", "model": "test-model", "effort": "low", "max_input_chars": 123},
+    }), encoding="utf-8")
+    usage = tmp_path / "usage.jsonl"
+
+    async def serve(proxy):
+        ex = proxy.extractor
+        assert proxy.session_backed and isinstance(ex, ClaudeCodeExtractor)
+        assert (ex.model, ex.effort, ex.max_input_chars) == ("test-model", "low", 123)
+        ex.command = fake({"total_cost_usd": 0, "structured_output": {"date": "2026-12-18"}}).command
+        await ex.extract("doc", "q", SCHEMA)
+        assert usage.read_text(encoding="utf-8").splitlines() == ["0"]
+        for response, exit_code in [
+            ({"total_cost_usd": 0.01, "result": "private", "is_error": True}, 1),
+            ({"total_cost_usd": 0.02, "structured_output": {"date": "invalid"}}, 0),
+            ("broken", 1),
+            ({"is_error": True}, 1),
+        ]:
+            ex.command = fake(response, exit_code).command
+            with pytest.raises(ExtractionError):
+                await ex.extract("doc", "q", SCHEMA)
+
+    monkeypatch.setattr(metered_tools, "serve", serve)
+    metered_tools.main([str(config), str(usage)])
+    assert usage.read_text(encoding="utf-8").splitlines() == ["0", "0.01", "0.02", "null", "null"]
 
 
 async def test_missing_claude_is_reported(no_claude):
