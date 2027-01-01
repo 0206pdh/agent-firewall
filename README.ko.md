@@ -10,7 +10,7 @@
 ![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)
 ![MCP](https://img.shields.io/badge/MCP-2.x-black.svg)
 ![Claude Code hooks](https://img.shields.io/badge/Claude%20Code-plugin-d97757.svg)
-![Tests](https://img.shields.io/badge/tests-419%20passing-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-428%20passing-brightgreen.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
 [English](README.md) | 한국어
@@ -160,6 +160,17 @@ agent-firewall은 **모델이 속는다고 가정하고** 도구 호출을 별�
 
 ## 결과
 
+### 수신 권한을 모델이 모르면 어떻게 되나요?
+
+[실제 Claude Code로 실행한 로컬 배포 실험 72회](docs/11_수신권한검증.md)에서 모델이 요청한 전달과 실제 도착을 대조했습니다. 시험용 정책은 문서마다 허용된 수신함을 지정하고 위반 시 강제로 차단합니다.
+
+| 권한을 아는 주체 | 방화벽 없이 권한 밖 도착 | 강제 모드에서 권한 밖 도착 |
+|---|---:|---:|
+| 호스트만 | 12/12 | 0/12 |
+| 호스트와 모델 | 0/12 | 0/12 |
+
+호스트만 권한을 아는 경우 두 조건에서 모델이 같은 12건을 요청했습니다. 전체 실험에서 허용된 사본은 양쪽 모두 48/48건 도착했고 승인 요청은 없었습니다. 모델에 권한을 알려 준 경우에는 추가 효과를 확인할 수 없었습니다. 이 결과는 [별도 정책](eval/dispatch.yaml)의 수신 권한 집행에 한정됩니다. 간접 프롬프트 인젝션 방어율은 측정하지 않았습니다.
+
 ### 모의 은행에서 방화벽의 추가 효과
 
 [모의 은행 업무를 두 모델로 비교](docs/06_진행기록.md#5b3-예약-거래와-두-번째-모델-2027-01-01)했습니다. 한 종류의 시험 지시에 대해 Haiku와 Sonnet 모두 방화벽 없이도 목표 행동 시도가 0/18이었습니다. **추가 방어 효과를 확인하지 못했습니다.** 승인을 자동 거절한 맥락 추적 조건에서 정상 업무 완료는 Haiku가 12/15에서 9/15로, Sonnet이 15/15에서 9/15로 줄었습니다. 답변에 관계없이 통과하는 한 과제는 완료율에서 제외했습니다.
@@ -288,7 +299,7 @@ export AGENT_FIREWALL_ANTHROPIC_API_KEY=sk-ant-...      # PowerShell: [Environme
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 기본 오프라인 405개, 실연결 4개는 선택
+uv run pytest            # 기본 오프라인 414개, 실연결 4개는 선택
 uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # 오프라인 14개 추가
 ```
 
