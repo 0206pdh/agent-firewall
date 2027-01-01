@@ -23,6 +23,7 @@ from typing import Any
 
 from agent_firewall import pins
 from agent_firewall.audit import AuditLog
+from agent_firewall.calendar_scope import APPROVED, CREATE
 from agent_firewall.config import BUILTIN_SERVER, SEPARATOR, BuiltinsConfig, Config, load_config
 from agent_firewall.documents import read_text
 from agent_firewall.handles import FIREWALL_TOOL_NAMES, HandleStore, HandleTooLarge, UnknownHandleError, handle_message
@@ -156,6 +157,8 @@ def mentions_untrusted(command: str, cwd: str, rules: BuiltinsConfig) -> bool:
 
 TAINT_MAX = 2000  # 세션당 기록할 오염 파일 수
 TAINT_SCAN_MAX = 500  # 명령 하나가 끝난 뒤 살펴볼 파일 수
+# Windows 파일 수정 시각은 같은 순간의 time.time()보다 앞설 수 있습니다(D59).
+FILETIME_MARGIN = 0.016 if os.name == "nt" else 0.0
 PENDING_MAX = 64
 
 
@@ -253,7 +256,7 @@ def written_since(command: str, cwd: str, since: float, config: Config) -> list[
         if key == os.path.normcase(os.path.abspath(sys.executable)) or any(key == s or key.startswith(s + os.sep) for s in skip):
             continue
         try:
-            if os.stat(key).st_mtime >= since:
+            if os.stat(key).st_mtime >= since - FILETIME_MARGIN:
                 result.append(key)
         except OSError:
             continue
@@ -379,6 +382,8 @@ def handle_event(event: dict[str, Any], config: Config) -> dict[str, Any] | None
 def end_session(config: Config, session_id: str, reason: str) -> None:
     """세션이 끝나면 상태 파일(핸들 포함)을 지우고, 오래된 세션 파일도 정리합니다(D36)."""
     with session_state(config.state_dir, session_id, ending=True) as state:
+        if config.calendar_scope is not None and config.calendar_scope.session_id == session_id:
+            config.calendar_scope.consume(config.state_dir)
         if state.started:
             with AuditLog(
                 config.audit.path,
@@ -444,6 +449,12 @@ def pre_tool_use(
             action = Action.BLOCK if decision.action is Action.BLOCK else Action.ASK_USER
             decision = Decision(action, (*decision.violations, extra_violation))
     enforce = config.mode == "enforce"
+    approved = False
+    if enforce and config.calendar_scope is not None and mcp and tool.endswith(CREATE):
+        decision, approved = config.calendar_scope.check(
+            config.state_dir, session_id, tool, tool_input, decision,
+            indirect=bool(refs) or bool(event.get("agent_id")) or not call_id,
+        )
     action = decision.action if enforce else Action.LOG
     record: dict[str, Any] = dict(
         tool=name,
@@ -454,7 +465,7 @@ def pre_tool_use(
         context_label=state.context.to_json(),
         checked=checked,
         decision=action.value,
-        rule=decision.rule if enforce or decision.violations else "mode.monitor",
+        rule=APPROVED if approved else (decision.rule if enforce or decision.violations else "mode.monitor"),
         violations=[v.to_json() for v in decision.violations],
     )
     if refs:

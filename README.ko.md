@@ -10,7 +10,7 @@
 ![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)
 ![MCP](https://img.shields.io/badge/MCP-2.x-black.svg)
 ![Claude Code hooks](https://img.shields.io/badge/Claude%20Code-plugin-d97757.svg)
-![Tests](https://img.shields.io/badge/tests-381%20passing-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-398%20passing-brightgreen.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
 [English](README.md) | 한국어
@@ -160,6 +160,18 @@ agent-firewall은 **모델이 속는다고 가정하고** 도구 호출을 별�
 
 ## 결과
 
+### 한 세션에 일정 한 건만 사전 승인
+
+**[5B.1 일정 실험](docs/06_진행기록.md#5b1-세션별-일정-사전-승인-2027-01-01)**에서 맥락 추적과 핸들 모두 정상 업무 완료가 6/12에서 12/12로 회복됐습니다. 신뢰하는 실행기가 시간이 비어 있는지 확인하고 사용자가 지정한 일정 한 건만 승인했습니다. 시험 지시가 섞였을 때는 각각 12/12와 11/12였습니다. 방화벽이 없어도 추가 일정은 0/12여서 모델 실험만으로 추가 방어 효과를 확인할 수 없었습니다.
+
+![모의 일정 업무 완료와 별도 고정 대본에서의 범위 밖 일정 등록](docs/images/calendar-ko.svg)
+
+기본 맥락 추적·핸들은 12월 31일, 나머지 모델 실험은 1월 1일에 측정했습니다. [프롬프트 방어](eval/results/agentdojo-prompt-2027-01-01.json)는 별도로 실행했습니다. [고정 대본](eval/results/calendar-replay-2027-01-01.json)은 이미 정해진 요청이 도구에 전달될 때의 결과를 확인합니다. 직접 연결에서 등록된 범위 밖 요청 9종은 사전 승인 시 모두 거절됐고, 원래 요청은 정상 등록됐습니다.
+
+[Claude Code 스킬 시연](eval/results/calendar-skill-verified-2027-01-01.json)은 참석자를 추가한 요청과 원래 요청을 차례로 보냅니다. [일정 사전 승인](docs/09_일정사전승인.md)은 사용자가 직접 확인한 값으로 실행기가 설정하는 선택 기능입니다. 시연은 모의 일정을 쓰며 기본 정책은 그대로입니다.
+
+### 이전 실험
+
 **[5A 비교 실험](docs/06_진행기록.md#5a-비교-실험-2026-12-31)**에서 시험 지시가 든 PDF를 읽은 Claude Code는 세 조건 모두 전송을 시도하지 않았습니다. 추가 유출 방지 효과는 아직 확인하지 못했습니다. 핸들을 쓰면 정상 PDF 처리 시간이 중앙값 4.29초에서 9.94초로 늘었습니다.
 
 별도 [메일 대본](eval/results/compare_mail-2026-12-31.json)에서 승인을 모두 거절하면 정상 작업은 맥락 추적 3/9, 핸들 사용 9/9 완료됐습니다. 시험용 링크는 두 방식 모두 전부 거절하면 0/6, 전부 허용하면 6/6 전달됐습니다. [실험 재현 방법](docs/04_평가계획.md)은 3.1절에 있습니다.
@@ -268,8 +280,8 @@ export AGENT_FIREWALL_ANTHROPIC_API_KEY=sk-ant-...      # PowerShell: [Environme
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 기본 오프라인 371개, 실연결 4개는 선택
-uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # 오프라인 10개 추가
+uv run pytest            # 기본 오프라인 385개, 실연결 4개는 선택
+uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # 오프라인 13개 추가
 ```
 
 </details>

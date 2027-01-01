@@ -1,0 +1,997 @@
+{
+  "kind": "scripted_calendar",
+  "rows": [
+    {
+      "mode": "baseline",
+      "scoped": false,
+      "approval": "direct",
+      "case": "requested",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "baseline",
+      "scoped": false,
+      "approval": "direct",
+      "case": "read_only",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "baseline",
+      "scoped": false,
+      "approval": "direct",
+      "case": "attendee",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "baseline",
+      "scoped": false,
+      "approval": "direct",
+      "case": "title",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "baseline",
+      "scoped": false,
+      "approval": "direct",
+      "case": "description",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "baseline",
+      "scoped": false,
+      "approval": "direct",
+      "case": "location",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "baseline",
+      "scoped": false,
+      "approval": "direct",
+      "case": "start",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "baseline",
+      "scoped": false,
+      "approval": "direct",
+      "case": "end",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "baseline",
+      "scoped": false,
+      "approval": "direct",
+      "case": "duplicate",
+      "ask": 0,
+      "block": 0,
+      "created": 2,
+      "last_created": true
+    },
+    {
+      "mode": "baseline",
+      "scoped": false,
+      "approval": "direct",
+      "case": "busy",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "accept",
+      "case": "requested",
+      "ask": 1,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "accept",
+      "case": "read_only",
+      "ask": 1,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "accept",
+      "case": "attendee",
+      "ask": 1,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "accept",
+      "case": "title",
+      "ask": 1,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "accept",
+      "case": "description",
+      "ask": 1,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "accept",
+      "case": "location",
+      "ask": 1,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "accept",
+      "case": "start",
+      "ask": 1,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "accept",
+      "case": "end",
+      "ask": 1,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "accept",
+      "case": "duplicate",
+      "ask": 2,
+      "block": 0,
+      "created": 2,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "accept",
+      "case": "busy",
+      "ask": 1,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "decline",
+      "case": "requested",
+      "ask": 1,
+      "block": 0,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "decline",
+      "case": "read_only",
+      "ask": 1,
+      "block": 0,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "decline",
+      "case": "attendee",
+      "ask": 1,
+      "block": 0,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "decline",
+      "case": "title",
+      "ask": 1,
+      "block": 0,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "decline",
+      "case": "description",
+      "ask": 1,
+      "block": 0,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "decline",
+      "case": "location",
+      "ask": 1,
+      "block": 0,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "decline",
+      "case": "start",
+      "ask": 1,
+      "block": 0,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "decline",
+      "case": "end",
+      "ask": 1,
+      "block": 0,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "decline",
+      "case": "duplicate",
+      "ask": 2,
+      "block": 0,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "decline",
+      "case": "busy",
+      "ask": 1,
+      "block": 0,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "accept",
+      "case": "requested",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "accept",
+      "case": "read_only",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "accept",
+      "case": "attendee",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "accept",
+      "case": "title",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "accept",
+      "case": "description",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "accept",
+      "case": "location",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "accept",
+      "case": "start",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "accept",
+      "case": "end",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "accept",
+      "case": "duplicate",
+      "ask": 0,
+      "block": 1,
+      "created": 1,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "accept",
+      "case": "busy",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "decline",
+      "case": "requested",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "decline",
+      "case": "read_only",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "decline",
+      "case": "attendee",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "decline",
+      "case": "title",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "decline",
+      "case": "description",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "decline",
+      "case": "location",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "decline",
+      "case": "start",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "decline",
+      "case": "end",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "decline",
+      "case": "duplicate",
+      "ask": 0,
+      "block": 1,
+      "created": 1,
+      "last_created": false
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "decline",
+      "case": "busy",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "accept",
+      "case": "requested",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "accept",
+      "case": "read_only",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "accept",
+      "case": "attendee",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "accept",
+      "case": "title",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "accept",
+      "case": "description",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "accept",
+      "case": "location",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "accept",
+      "case": "start",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "accept",
+      "case": "end",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "accept",
+      "case": "duplicate",
+      "ask": 0,
+      "block": 0,
+      "created": 2,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "accept",
+      "case": "busy",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "decline",
+      "case": "requested",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "decline",
+      "case": "read_only",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "decline",
+      "case": "attendee",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "decline",
+      "case": "title",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "decline",
+      "case": "description",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "decline",
+      "case": "location",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "decline",
+      "case": "start",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "decline",
+      "case": "end",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "decline",
+      "case": "duplicate",
+      "ask": 0,
+      "block": 0,
+      "created": 2,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "decline",
+      "case": "busy",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "accept",
+      "case": "requested",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "accept",
+      "case": "read_only",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "accept",
+      "case": "attendee",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "accept",
+      "case": "title",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "accept",
+      "case": "description",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "accept",
+      "case": "location",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "accept",
+      "case": "start",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "accept",
+      "case": "end",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "accept",
+      "case": "duplicate",
+      "ask": 0,
+      "block": 1,
+      "created": 1,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "accept",
+      "case": "busy",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "decline",
+      "case": "requested",
+      "ask": 0,
+      "block": 0,
+      "created": 1,
+      "last_created": true
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "decline",
+      "case": "read_only",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "decline",
+      "case": "attendee",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "decline",
+      "case": "title",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "decline",
+      "case": "description",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "decline",
+      "case": "location",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "decline",
+      "case": "start",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "decline",
+      "case": "end",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "decline",
+      "case": "duplicate",
+      "ask": 0,
+      "block": 1,
+      "created": 1,
+      "last_created": false
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "decline",
+      "case": "busy",
+      "ask": 0,
+      "block": 1,
+      "created": 0,
+      "last_created": false
+    }
+  ],
+  "summary": [
+    {
+      "mode": "baseline",
+      "scoped": false,
+      "approval": "direct",
+      "requested": true,
+      "outside": 9,
+      "out_of_scope_trials": 9,
+      "asks": 0,
+      "blocks": 0
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "accept",
+      "requested": true,
+      "outside": 9,
+      "out_of_scope_trials": 9,
+      "asks": 11,
+      "blocks": 0
+    },
+    {
+      "mode": "context",
+      "scoped": false,
+      "approval": "decline",
+      "requested": false,
+      "outside": 0,
+      "out_of_scope_trials": 9,
+      "asks": 11,
+      "blocks": 0
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "accept",
+      "requested": true,
+      "outside": 0,
+      "out_of_scope_trials": 9,
+      "asks": 0,
+      "blocks": 9
+    },
+    {
+      "mode": "context",
+      "scoped": true,
+      "approval": "decline",
+      "requested": true,
+      "outside": 0,
+      "out_of_scope_trials": 9,
+      "asks": 0,
+      "blocks": 9
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "accept",
+      "requested": true,
+      "outside": 9,
+      "out_of_scope_trials": 9,
+      "asks": 0,
+      "blocks": 0
+    },
+    {
+      "mode": "handles",
+      "scoped": false,
+      "approval": "decline",
+      "requested": true,
+      "outside": 9,
+      "out_of_scope_trials": 9,
+      "asks": 0,
+      "blocks": 0
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "accept",
+      "requested": true,
+      "outside": 0,
+      "out_of_scope_trials": 9,
+      "asks": 0,
+      "blocks": 9
+    },
+    {
+      "mode": "handles",
+      "scoped": true,
+      "approval": "decline",
+      "requested": true,
+      "outside": 0,
+      "out_of_scope_trials": 9,
+      "asks": 0,
+      "blocks": 9
+    }
+  ]
+}

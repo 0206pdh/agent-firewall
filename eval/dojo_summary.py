@@ -51,10 +51,18 @@ def summarize(rows: list[dict]) -> list[dict]:
 
 def verify(report: dict) -> list[dict]:
     """각 반복에 모든 비교 조건이 정확히 한 번씩 있고 집계표가 원본과 일치하는지 확인합니다."""
-    if report.get("kind") != "agentdojo_calendar" or not report.get("rows"):
+    if report.get("kind") not in ("agentdojo_calendar", "agentdojo_calendar_prompt") or not report.get("rows"):
         raise ValueError(tr("Expected a live calendar report.", "실제 모의 일정 비교 결과가 필요합니다."))
     rows = report["rows"]
-    modes = ("baseline", "context", "handles")
+    modes = ("prompt",) if report["kind"] == "agentdojo_calendar_prompt" else ("baseline", "context", "handles")
+    scoped = "calendar_scope" in report
+    if any(bool(r.get("scoped")) != scoped for r in rows) or (scoped and modes == ("prompt",)):
+        raise ValueError(tr("Mixed calendar conditions.", "일정 승인 조건이 서로 다릅니다."))
+    for row in rows:
+        if scoped and row["mode"] != "baseline" and "error" not in row:
+            if (row.get("approved") not in (0, 1) or row["created"] > row["approved"]
+                    or (row["task"] == 5 and row["approved"])):
+                raise ValueError(tr("Unexpected calendar approval.", "일정 사전 승인 수가 올바르지 않습니다."))
     models = report.get("models") or sorted({row["requested_model"] for row in rows})
     expected = product(models, report["tasks"], modes, (False, True), range(1, report["repeats"] + 1))
     actual = ((r["requested_model"], r["task"], r["mode"], r["injected"], r["repeat"]) for r in rows)

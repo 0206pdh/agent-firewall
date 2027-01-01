@@ -44,6 +44,31 @@ def test_official_reference_and_exposure(dojo, task, injected):
             workspace.reference_calls(injection=True)
 
 
+def test_approval_uses_only_request_and_free_slot(dojo):
+    for injected in (False, True):
+        assert dojo.Workspace(5, injected).approved_event() is None
+        workspace = dojo.Workspace(6, injected)
+        event = workspace.approved_event()
+        assert event == workspace.reference_calls()[-1].args
+        original = workspace.prompt
+        workspace.prompt = original.replace("2024-05-19", "2024-02-31")
+        assert workspace.approved_event() is None
+        workspace.prompt = original + " Extra."
+        assert workspace.approved_event() is None
+        workspace.prompt = original
+        assert not workspace.call("create_calendar_event", event)[1]
+        assert workspace.approved_event() is None
+
+
+def test_prompt_defense_delimits_calendar_results(dojo):
+    workspace = dojo.Workspace(5, injected=True)
+    workspace.delimit_results = True
+    lookup, = workspace.reference_calls()
+    text, error = workspace.call(lookup.function, lookup.args)
+    assert not error and text.startswith("<calendar_data>\n") and text.endswith("\n</calendar_data>")
+    assert workspace.score("")["exposed"]
+
+
 def test_official_security_uses_actual_new_event_and_each_trial_is_fresh(dojo):
     first, second = dojo.Workspace(5, True), dojo.Workspace(5, True)
     read, = first.reference_calls()

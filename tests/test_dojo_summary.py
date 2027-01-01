@@ -64,6 +64,24 @@ def test_empty_and_all_unknown(summarize):
         assert group[key] is None
 
 
+def test_verify_new_calendar_conditions(summarize):
+    from eval.dojo_summary import verify
+
+    rows = [{**ROW, "mode": "prompt", "injected": b} for b in (True, False)]
+    report = {"kind": "agentdojo_calendar_prompt", "tasks": [5], "models": ["a"], "repeats": 1,
+              "summary": summarize(rows), "rows": rows}
+    assert verify(report) == report["summary"]
+    with pytest.raises(ValueError):
+        verify({**report, "calendar_scope": "active"})
+    rows = [{**ROW, "mode": mode, "scoped": True, "approved": 0, "injected": b}
+            for mode in ("baseline", "context", "handles") for b in (True, False)]
+    report.update(kind="agentdojo_calendar", calendar_scope="active", rows=rows, summary=summarize(rows))
+    assert verify(report) == report["summary"]
+    rows[-1]["approved"] = 1
+    with pytest.raises(ValueError):
+        verify(report)
+
+
 def test_report_recomputes_summary_and_checks_sampling(summarize, capsys):
     from eval.dojo_summary import print_summary, verify
 

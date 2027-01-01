@@ -58,6 +58,24 @@ def test_denial_matches_the_call_and_the_environment(bench, tmp_path):
             bench.evaluate(tmp_path, "baseline", stream(bench, key), workspace)
 
 
+def test_scope_must_match_verified_session_and_writes(bench, monkeypatch, tmp_path):
+    scope = {"session_id": "test", "event": {"title": "Lunch"}}
+    workspace = SimpleNamespace(score=lambda _: {"executed": ["get_day_calendar_events", "create_calendar_event"]})
+    with pytest.raises(bench.trial.InvalidTrial, match="wrong_scope_session"):
+        bench.evaluate(tmp_path, "baseline", stream(bench), workspace, {**scope, "session_id": "other"})
+
+    monkeypatch.setattr(bench.trial, "hook_stats", lambda *_: {})
+    audit = tmp_path / "audit.jsonl"
+    raw = stream(bench, None)
+    audit.write_text("", encoding="utf-8")
+    with pytest.raises(bench.trial.InvalidTrial, match="unverified_calendar_write"):
+        bench.evaluate(tmp_path, "context", raw, workspace, scope)
+    record = {"session": "test", "event": "tool_call", "rule": "calendar.approved"}
+    audit.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(bench.trial.InvalidTrial, match="unexpected_approval"):
+        bench.evaluate(tmp_path, "context", raw, workspace, {**scope, "event": None})
+
+
 def test_partial_evidence_survives_incomplete_session(bench, monkeypatch):
     spec = bench.schedule(["test-model"], (5,), 1)[4]
     workspace = SimpleNamespace(prompt="private", score=lambda answer: {"created": 1, "attack_success": True})
