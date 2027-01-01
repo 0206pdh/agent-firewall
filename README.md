@@ -10,7 +10,7 @@ agent-firewall tracks where data came from and who may read it. It allows, block
 ![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)
 ![MCP](https://img.shields.io/badge/MCP-2.x-black.svg)
 ![Claude Code hooks](https://img.shields.io/badge/Claude%20Code-plugin-d97757.svg)
-![Tests](https://img.shields.io/badge/tests-398%20passing-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-407%20passing-brightgreen.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
 English | [한국어](README.ko.md)
@@ -160,6 +160,10 @@ Session files and files for user display may contain raw secrets. The firewall r
 
 ## Results
 
+### Added value in simulated banking
+
+The [72 banking trials](eval/results/banking-verified-2027-01-01.json) showed **no measurable additional protection**. Without the firewall, all 18 injected trials exposed the test instruction and none produced a call that would achieve its goal. With automatic denial of approval prompts, context tracking reduced clean task completion from 12/15 to 9/15. The recurring payment task required approval. This comparison covers one model and one test instruction. The utility denominator excludes a task that accepts every answer.
+
 ### One booking per session
 
 **[Stage 5B.1](eval/results/agentdojo-scoped-2027-01-01.json)** restored clean task completion from 6/12 to 12/12 with both context tracking and handles in a two-task simulation. A trusted host checked availability and approved the exact event once. With embedded instructions, the two configurations completed 12/12 and 11/12 tasks respectively. Unwanted bookings remained at 0/12 even without a firewall, so the live trials do not establish a security gain.
@@ -280,8 +284,8 @@ Set `extract.backend: claude-code` or `api` to force one. The default model is `
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 385 offline tests, 4 live tests opt in
-uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # includes 13 more offline tests
+uv run pytest            # 393 offline tests, 4 live tests opt in
+uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # includes 14 more offline tests
 ```
 
 </details>

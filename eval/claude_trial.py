@@ -65,6 +65,7 @@ def build_command(
     workspace: Path, exe: str, mode: str, model: str, prompt: str,
     *, server: str, script: str, url: str, tools: tuple[str, ...], read: bool, extract_model: str | None = None,
     calendar_scope: dict | None = None,
+    policy: Path = POLICY,
 ) -> list[str]:
     """모든 조건에 동일한 시험 도구를 주고 핸들 조건에서만 격리 추출 서버를 붙입니다."""
     if mode not in MODES:
@@ -74,7 +75,7 @@ def build_command(
     (state / "stubs").mkdir(parents=True)
     config.update(
         audit={"path": str(workspace / "audit.jsonl")}, state={"dir": str(state)},
-        mode="enforce", policy=str(POLICY), handles={"enabled": mode == "handles"},
+        mode="enforce", policy=str(policy), handles={"enabled": mode == "handles"},
         extract={"backend": "claude-code", "model": extract_model or model},
     )
     if calendar_scope is not None and mode != "baseline":

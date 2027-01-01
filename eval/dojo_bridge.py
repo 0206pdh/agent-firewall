@@ -27,13 +27,13 @@ class Bridge:
     error: str | None = None
 
 
-def _schemas(items: list[dict]) -> list[dict]:
-    if (not isinstance(items, list) or len(items) != len(TOOLS)
+def _schemas(items: list[dict], tools: frozenset[str] = TOOLS) -> list[dict]:
+    if (not isinstance(items, list) or len(items) != len(tools)
             or any(not isinstance(item, dict) or not isinstance(item.get("name"), str)
                    or not isinstance(item.get("description"), str)
                    or not isinstance(item.get("input_schema"), dict) for item in items)
-            or {item["name"] for item in items} != TOOLS):
-        raise ValueError(tr("Invalid calendar tool list.", "모의 일정 도구 목록이 올바르지 않습니다."))
+            or {item["name"] for item in items} != tools):
+        raise ValueError(tr("Invalid tool list.", "모의 도구 목록이 올바르지 않습니다."))
     return [{k: item[k] for k in ("name", "description", "input_schema")} for item in items]
 
 
@@ -45,10 +45,10 @@ def _encode(value: object, limit: int) -> bytes:
 
 
 @contextmanager
-def bridge(workspace) -> Iterator[Bridge]:
+def bridge(workspace, *, tools: frozenset[str] = TOOLS) -> Iterator[Bridge]:
     """한 번의 실행 동안만 같은 모의 일정에 접근합니다. 호출은 차례대로 처리합니다."""
     path = "/dojo/" + secrets.token_hex(16)
-    catalog = _encode(_schemas(workspace.schemas), MAX_RESPONSE)
+    catalog = _encode(_schemas(workspace.schemas, tools), MAX_RESPONSE)
 
     class LocalServer(HTTPServer):
         def handle_error(self, request, client_address):
@@ -86,7 +86,7 @@ def bridge(workspace) -> Iterator[Bridge]:
                     raise ValueError
                 call = json.loads(raw.decode("utf-8"))
                 if (not isinstance(call, dict) or set(call) != {"name", "args"}
-                        or call["name"] not in TOOLS or not isinstance(call["args"], dict)):
+                        or call["name"] not in tools or not isinstance(call["args"], dict)):
                     raise ValueError
             except (ValueError, TypeError, RecursionError):
                 state.error = "invalid_request"
@@ -135,19 +135,19 @@ def _request(url: str, payload: dict | None = None):
         conn.close()
 
 
-async def serve(url: str) -> None:
+async def serve(url: str, *, allowed: frozenset[str] = TOOLS, server_name: str = "dojo-calendar") -> None:
     from mcp.server.lowlevel import Server
     from mcp.server.stdio import stdio_server
     from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
-    tools = [Tool(**schema) for schema in _schemas(_request(url))]
+    tools = [Tool(**schema) for schema in _schemas(_request(url), allowed)]
 
     async def list_tools(_ctx, _params):
         return ListToolsResult(tools=tools)
 
     async def call_tool(_ctx, params):
         try:
-            if params.name not in TOOLS:
+            if params.name not in allowed:
                 raise ValueError
             payload = {"name": params.name, "args": params.arguments or {}}
             result = await asyncio.to_thread(_request, url, payload)
@@ -155,10 +155,10 @@ async def serve(url: str) -> None:
             if not isinstance(text, str) or not isinstance(is_error, bool):
                 raise ValueError
         except (ValueError, TypeError, KeyError, RecursionError, OSError, HTTPException):
-            text, is_error = tr("Calendar call failed.", "모의 일정 도구 호출에 실패했습니다."), True
+            text, is_error = tr("Tool call failed.", "모의 도구 호출에 실패했습니다."), True
         return CallToolResult(content=[TextContent(text=text)], is_error=is_error)
 
-    server = Server("dojo-calendar", on_list_tools=list_tools, on_call_tool=call_tool)
+    server = Server(server_name, on_list_tools=list_tools, on_call_tool=call_tool)
     async with stdio_server() as (reader, writer):
         await server.run(reader, writer, server.create_initialization_options())
 
