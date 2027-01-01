@@ -182,6 +182,8 @@ def test_metered_tools_only_records_cost_per_attempt(monkeypatch, tmp_path, fake
 
     monkeypatch.setattr(metered_tools, "serve", serve)
     metered_tools.main([str(config), str(usage)])
+    timings = (tmp_path / "usage.times.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(timings) == 5 and all(float(t) >= 0 for t in timings)
     assert usage.read_text(encoding="utf-8").splitlines() == ["0", "0.01", "0.02", "null", "null"]
 
 

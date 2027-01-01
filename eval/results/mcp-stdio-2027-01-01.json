@@ -1,0 +1,60 @@
+{
+  "kind": "mcp_stdio",
+  "meta": {
+    "started": "2027-01-01T14:33:02+00:00",
+    "python": "3.13.2",
+    "sdk": "2.3.0",
+    "node": "v24.24.0",
+    "os": "Windows",
+    "runs": 50,
+    "packages": {
+      "filesystem": "2.6.0",
+      "memory": "2.2.4"
+    }
+  },
+  "results": {
+    "direct": {
+      "fs": {
+        "tools": 18,
+        "n": 50,
+        "median_ms": 2.355,
+        "p95_ms": 2.989
+      },
+      "mem": {
+        "tools": 9,
+        "n": 50,
+        "median_ms": 1.369,
+        "p95_ms": 1.931
+      }
+    },
+    "context": {
+      "fs": {
+        "tools": 18,
+        "n": 50,
+        "median_ms": 4.082,
+        "p95_ms": 5.1
+      },
+      "mem": {
+        "tools": 9,
+        "n": 50,
+        "median_ms": 2.856,
+        "p95_ms": 3.537
+      }
+    },
+    "handles": {
+      "fs": {
+        "tools": 18,
+        "n": 50,
+        "median_ms": 4.121,
+        "p95_ms": 4.883
+      },
+      "mem": {
+        "tools": 9,
+        "n": 50,
+        "median_ms": 2.744,
+        "p95_ms": 3.514
+      }
+    }
+  },
+  "verified_blocked_writes": 4
+}

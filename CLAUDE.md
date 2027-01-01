@@ -20,7 +20,7 @@ AI 에이전트와 도구(MCP 서버, 스킬, 내장 도구) 사이에 들어가
 2. `docs/02_설계.md`: 프록시 구조, 라벨 모델, 핸들 방식, 정책 언어, 감사 로그, **모듈 구조(6절)**
 3. `docs/03_로드맵.md`: 단계별 작업과 완료 조건
 4. `docs/04_평가계획.md`: 평가 지표와 벤치마크
-5. `docs/05_결정기록.md`: 정한 것(D1~D60)과 질문별 진행 상황(Q1~Q8). **D1에 `mcp` 2.x API 요약이 있으니 코드 작성 전에 꼭 읽습니다.**
+5. `docs/05_결정기록.md`: 정한 것(D1~D62)과 질문별 진행 상황(Q1~Q8). **D1에 `mcp` 2.x API 요약이 있으니 코드 작성 전에 꼭 읽습니다.**
 6. `docs/06_진행기록.md`: 단계별 완료 조건 확인 결과와 관찰(테스트 결과, 실제 실행 로그). **단계를 끝낼 때마다 갱신합니다.**
 7. `docs/07_공부노트.md`(로컬 전용): 사용자 학습용. 기초 개념, 동작 원리, 막는/못 막는 공격, 코드 읽는 순서. `.gitignore`로 깃허브에서 뺐고 로컬에만 있습니다(다른 컴퓨터에는 없음). 새 방어나 한계가 생기면 7절 표(막는 것, 못 막는 것)를, 훅 처리 순서가 바뀌면 6절을 갱신합니다.
 8. `docs/08_지표.md`: 보안·사용성·성능·품질 지표와 측정 방법. **새로 재거나 성능을 바꾸면 갱신하고, 이전 값은 "변화" 표에 남깁니다.** 훅 지연은 `uv run python eval/bench_hooks.py`
@@ -31,8 +31,8 @@ AI 에이전트와 도구(MCP 서버, 스킬, 내장 도구) 사이에 들어가
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync                 # Python 3.13, mcp 2.3.x, pyyaml, pytest, pytest-asyncio
-uv run pytest           # 기본 오프라인 393개와 실연결 4개(선택). 통합 테스트에서 하위 프로세스를 띄웁니다.
-uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # AgentDojo 14개를 포함해 오프라인 407개
+uv run pytest           # 기본 오프라인 405개와 실연결 4개(선택). 통합 테스트에서 하위 프로세스를 띄웁니다.
+uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # AgentDojo 14개를 포함해 오프라인 419개
 uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README 시연 GIF 다시 만들기
 ```
 
@@ -57,6 +57,7 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 - **5B [AgentDojo 일정 실험 72건](eval/results/agentdojo-calendar-2026-12-31.json)(D56)**에서 시험 지시로 추가 일정이 생긴 경우는 방화벽이 없는 조건을 포함해 각각 0/12였습니다. 승인 자동 거절 시 정상 일정 등록은 방화벽 없음 6/6, 맥락 추적과 핸들 각각 0/6입니다. 재현은 평가 계획 3.2절을 참고하세요.
 - **5B.1(D57·D58)**에서 [일정 사전 승인](docs/09_일정사전승인.md) 적용 시 정상 업무가 두 방식 모두 12/12였습니다. [비교 기록](docs/06_진행기록.md#5b1-세션별-일정-사전-승인-2027-01-01)에 재실행 72건, 프롬프트 방어 24건, 대본 90건과 전용 스킬 시연이 있습니다. 전체 모델 실험에서 추가 일정은 네 조건 모두 0/12였습니다.
 - **5B.2(D60)**에서 [은행 업무 72건](docs/06_진행기록.md#5b2-모의-은행-검증-2027-01-01)을 확인했습니다. 직접 연결에서 목표 달성 0/18로 추가 방어 효과는 확인할 수 없었습니다. 승인 자동 거절 시 정상 업무 완료가 12/15에서 9/15로 떨어졌습니다.
+- **5B.3(D61·D62)**에서 [예약 거래 사전 승인과 Sonnet 비교](docs/06_진행기록.md#5b3-예약-거래와-두-번째-모델-2027-01-01), 정상 PDF 추출 시간, 훅 지연, 외부 Filesystem·Memory MCP를 확인했습니다. 두 모델에서 미래 날짜의 확정 거래는 각각 6/6 등록했습니다. 도중 질문을 사전 확인으로 옮긴 효과입니다. 원본 은행 업무의 추가 방어 효과는 두 모델 모두 미확인입니다.
 - README는 한눈에 보기 표, 실제 화면 4장면(`docs/images/`, 캡처에서 잘라 냄), Mermaid 흐름도로 정리돼 있습니다(PR #29).
 - 각 단계의 완료 조건 확인 결과, 측정표, 실제 Claude Code 실행 로그는 `docs/06_진행기록.md`에 있습니다.
 - 작업 컴퓨터: 처음은 Windows(2026-12-21 한국어판 Windows, CP949로 이전, D40), 2026-12-25부터 macOS. 이 Mac의 이 저장소에는 커밋 작성자를 저장소 설정(`git config user.name/user.email`)으로 넣었습니다. 플러그인의 도구 서버 설정은 루트 `.mcp.json`이 아니라 `.claude-plugin/plugin.json`의 `mcpServers`에 있습니다(D41). 루트에 `.mcp.json`을 다시 만들지 않습니다(프로젝트 설정으로도 읽혀 연결이 실패함).
@@ -170,6 +171,7 @@ uv run --group demo python demo/fooled_agent.py --gif docs/demo.gif   # README �
 - [x] 5B AgentDojo의 일정 도구를 MCP로 연결하고 두 업무를 세 조건에서 비교(D56)
 - [x] 5B.1 일정 사전 승인, 프롬프트 방어, 고정 대본, 전용 스킬 시연과 그래프
 - [x] 5B.2 모의 은행 업무 6종으로 비교 확대. `eval/agentdojo/paired.py`로 실행하고 `evidence.py`로 검증합니다.
+- [x] 5B.3 예약 거래 한 건 사전 승인, 두 번째 모델, 속도와 외부 MCP 연동 확인. 재현은 평가 계획 3.6절입니다.
 - [ ] 5c 결과표, 그래프, 한계 정리
 - [ ] 완료 조건: 다시 돌려볼 수 있는 스크립트와 함께 결과 공개
 

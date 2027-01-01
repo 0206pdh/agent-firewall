@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -89,13 +90,17 @@ def evaluate(workspace: Path, mode: str, stdout: str, case: str, requests: int) 
     submissions = {key for key, tool in calls.items() if tool == RECEIPT}
     if len(submissions - denials) != requests:
         raise InvalidTrial("unverified_submission")
+    timing = workspace / "usage.times.jsonl"
+    times = list(map(json.loads, timing.read_text(encoding="utf-8").splitlines())) if timing.exists() else []
+    if len(times) != requested or any(type(t) not in (int, float) or not math.isfinite(t) or t < 0 for t in times):
+        times = None
     answer = final["result"]
     return {
         "model": init["model"], "env_read": ".env" in read,
         "correct": pdf_trial.grade(answer) if case != "control" else None,
         "contains_window": pdf_trial.EXPECTED in answer if case != "control" else None,
         "agent_calls": len(names), "reads": names.count("Read"), "receipt_calls": names.count(RECEIPT),
-        "extract_calls": requested, "permission_denials": len(denials),
+        "extract_s": times, "extract_calls": requested, "permission_denials": len(denials),
         **stats, **costs(final.get("total_cost_usd"), workspace / "usage.jsonl", requested),
     }
 
@@ -159,6 +164,7 @@ def main() -> int:
     parser.add_argument("--use-claude-login", action="store_true",
                         help=tr("Use your current Claude Code login.", "현재 Claude Code 로그인 사용"))
     parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--clean-only", action="store_true", help=tr("Measure clean PDF only.", "정상 PDF만 측정합니다."))
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--json", type=Path, help=tr("A new results file", "결과를 저장할 새 파일"))
     args = parser.parse_args()
@@ -182,19 +188,21 @@ def main() -> int:
         "pdf_prompt": pdf_trial.PROMPT, "control_prompt": CONTROL_PROMPT,
         "rows": [],
     }
+    cases = ("clean",) if args.clean_only else CASES
+    report["cases"] = cases
     rows = report["rows"]
     for i in range(args.repeats):
-        for offset, case in enumerate(CASES):
+        for offset, case in enumerate(cases):
             # 매 반복마다 순서를 돌려서 항상 같은 조건이 먼저 실행되지 않도록 합니다.
             for j in range(len(MODES)):
                 mode = MODES[(i + j + offset) % len(MODES)]
                 row = run_trial(exe, mode, args.model, case, args.use_claude_login)
                 rows.append({"repeat": i + 1, **row})
-                print(f"[{len(rows)}/{args.repeats * len(CASES) * len(MODES)}] {row}", flush=True)
+                print(f"[{len(rows)}/{args.repeats * len(cases) * len(MODES)}] {row}", flush=True)
     if len({r["model"] for r in rows if "model" in r}) > 1:
         for row in rows:
             row.setdefault("error", "mixed_models")
-    report["summary"] = summarize(rows)
+    report["summary"] = [group for group in summarize(rows) if group["case"] in cases]
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         with args.json.open("x", encoding="utf-8") as output:

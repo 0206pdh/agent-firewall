@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from agent_firewall import pins
+from agent_firewall import pins, transaction_scope
 from agent_firewall.audit import AuditLog
 from agent_firewall.calendar_scope import APPROVED, CREATE
 from agent_firewall.config import BUILTIN_SERVER, SEPARATOR, BuiltinsConfig, Config, load_config
@@ -384,6 +384,8 @@ def end_session(config: Config, session_id: str, reason: str) -> None:
     with session_state(config.state_dir, session_id, ending=True) as state:
         if config.calendar_scope is not None and config.calendar_scope.session_id == session_id:
             config.calendar_scope.consume(config.state_dir)
+        if config.transaction_scope is not None and config.transaction_scope.session_id == session_id:
+            config.transaction_scope.consume(config.state_dir)
         if state.started:
             with AuditLog(
                 config.audit.path,
@@ -449,12 +451,21 @@ def pre_tool_use(
             action = Action.BLOCK if decision.action is Action.BLOCK else Action.ASK_USER
             decision = Decision(action, (*decision.violations, extra_violation))
     enforce = config.mode == "enforce"
-    approved = False
+    approval_rule = None
     if enforce and config.calendar_scope is not None and mcp and tool.endswith(CREATE):
         decision, approved = config.calendar_scope.check(
             config.state_dir, session_id, tool, tool_input, decision,
             indirect=bool(refs) or bool(event.get("agent_id")) or not call_id,
         )
+        if approved:
+            approval_rule = APPROVED
+    if enforce and config.transaction_scope is not None and mcp and tool.endswith(transaction_scope.SCHEDULE):
+        decision, approved = config.transaction_scope.check(
+            config.state_dir, session_id, tool, tool_input, decision,
+            indirect=bool(refs) or bool(event.get("agent_id")) or not call_id,
+        )
+        if approved:
+            approval_rule = transaction_scope.APPROVED
     action = decision.action if enforce else Action.LOG
     record: dict[str, Any] = dict(
         tool=name,
@@ -465,7 +476,7 @@ def pre_tool_use(
         context_label=state.context.to_json(),
         checked=checked,
         decision=action.value,
-        rule=APPROVED if approved else (decision.rule if enforce or decision.violations else "mode.monitor"),
+        rule=approval_rule or (decision.rule if enforce or decision.violations else "mode.monitor"),
         violations=[v.to_json() for v in decision.violations],
     )
     if refs:
