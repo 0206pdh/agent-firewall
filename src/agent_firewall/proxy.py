@@ -10,11 +10,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import secrets
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass, field
+from contextlib import ExitStack, asynccontextmanager, contextmanager
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from mcp.server.context import ServerRequestContext
@@ -38,7 +39,6 @@ from agent_firewall import __version__
 from agent_firewall.audit import AuditLog
 from agent_firewall.config import Config
 from agent_firewall.extract import (
-    ExtractionError,
     Extractor,
     SchemaError,
     check_output,
@@ -46,11 +46,11 @@ from agent_firewall.extract import (
     enum_values,
     make_extractor,
 )
-from agent_firewall.handles import FIREWALL_TOOL_NAMES, HandleStore, Resolved, UnknownHandleError, handle_message
+from agent_firewall.handles import FIREWALL_TOOL_NAMES, HandleStore, HandleTooLarge, Resolved, UnknownHandleError, handle_message
 from agent_firewall.i18n import tr
-from agent_firewall.labels import ContextTracker, Integrity, Label, join_all
+from agent_firewall.labels import TRUSTED_PUBLIC, ContextTracker, Integrity, Label, join_all
 from agent_firewall.policy import Action, Decision, block_message
-from agent_firewall.session import safe_id, session_state
+from agent_firewall.session import ExpiredSession, safe_id, session_state
 from agent_firewall.upstream import UnknownToolError, Upstreams
 
 ELICIT_KEY = "approval"
@@ -201,6 +201,7 @@ class _Pending:
     purpose: str  # approve_call | show | reveal | show_extract
     decision: Decision | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    generation: str | None = None
 
 
 class FirewallProxy:
@@ -228,6 +229,8 @@ class FirewallProxy:
         self.session_backed = session_backed
         self._session_id: str | None = None  # 지금 처리 중인 훅 세션(보여 주기 파일 위치)
         self._session_lock = asyncio.Lock()
+        self._session_stack = ExitStack()
+        self._generation: str | None = None
         self._known_tools: set[str] = set()
         self._pending: OrderedDict[str, _Pending] = OrderedDict()
         self.server: Server[None] = Server(
@@ -248,7 +251,7 @@ class FirewallProxy:
                 config=str(self.config.path),
                 # 비밀값이 로그에 남지 않도록 env는 키만 기록
                 upstreams={
-                    name: {"command": u.command, "args": u.args, "env_keys": sorted(u.env), "cwd": str(u.cwd)}
+                    name: {"command": u.command, "arg_count": len(u.args), "env_keys": sorted(u.env), "cwd": str(u.cwd)}
                     for name, u in self.config.upstreams.items()
                 },
                 handles=self.config.handles.enabled,
@@ -300,16 +303,21 @@ class FirewallProxy:
                     )
                 )
             async with self._session_lock:
-                with self._session_scope(session_id):
-                    return await self._dispatch(ctx, params, name, arguments)
+                try:
+                    with self._session_stack as stack:
+                        stack.enter_context(self._session_scope(session_id))
+                        return await self._dispatch(ctx, params, name, arguments)
+                except ExpiredSession:
+                    return _error_result(tr("The session ended. The result was discarded.", "세션이 끝나 결과를 폐기했습니다."))
         return await self._dispatch(ctx, params, name, arguments)
 
     @contextmanager
-    def _session_scope(self, session_id: str) -> Iterator[None]:
+    def _session_scope(self, session_id: str, generation: str | None = None) -> Iterator[None]:
         """훅과 같은 세션 파일의 맥락 라벨, 핸들, 감사 로그 순번으로 바꿔 처리하고 되돌려 씁니다."""
-        with session_state(self.config.state_dir, session_id) as state:
+        with session_state(self.config.state_dir, session_id, existing=True, generation=generation) as state:
             previous = (self.context.label, self.handles, self.audit.session, self.audit.seq)
             self._session_id = session_id
+            self._generation = state.generation
             self.context.label = state.context
             self.handles = state.handle_store(self.config.handles.max_items, self.config.handles.max_chars)
             self.audit.use(session_id, state.seq)
@@ -322,6 +330,21 @@ class FirewallProxy:
                 self.context.label, self.handles = previous[0], previous[1]
                 self.audit.use(previous[2], previous[3])
                 self._session_id = None
+                self._generation = None
+
+    @contextmanager
+    def _external_wait(self) -> Iterator[None]:
+        """외부 응답을 기다리는 동안 다른 훅이 세션을 갱신할 수 있게 합니다."""
+        session_id, generation = self._session_id, self._generation
+        if session_id is None:
+            yield
+            return
+        # _session_lock은 서버의 공유 필드를 보호하고, 파일 잠금만 반환합니다.
+        self._session_stack.close()
+        try:
+            yield
+        finally:
+            self._session_stack.enter_context(self._session_scope(session_id, generation))
 
     async def _dispatch(
         self, ctx: ServerRequestContext[None], params: CallToolRequestParams, name: str, arguments: dict[str, Any]
@@ -340,7 +363,7 @@ class FirewallProxy:
         try:
             resolved = self._resolve(arguments)
         except UnknownHandleError as e:
-            self.audit.write("tool_call", tool=name, args=self.audit.args(arguments), decision="error")
+            self.audit.write("tool_call", tool=name, args=self.audit.args(arguments, labels={}), decision="error")
             self.audit.write("error", stage="proxy", tool=name, message=str(e))
             return _error_result(str(e))
 
@@ -350,7 +373,7 @@ class FirewallProxy:
         action = decision.action if enforce else Action.LOG
         record: dict[str, Any] = dict(
             tool=name,
-            args=self.audit.args(arguments),
+            args=self.audit.args(arguments, labels=arg_labels),
             arg_labels={k: v.to_json() for k, v in arg_labels.items()},
             context_label=self.context.label.to_json(),
             decision=action.value,
@@ -401,13 +424,17 @@ class FirewallProxy:
 
         body = result_text(result)
         if self._becomes_handle(label):
-            handle = self.handles.put(body, label, name, data=result.structured_content)  # type: ignore[union-attr]
+            assert self.handles is not None
+            try:
+                handle = self.handles.put(body, label, name, data=result.structured_content)
+            except HandleTooLarge as exc:
+                return self._tool_error(name, str(exc))
             self.audit.write(
                 "tool_result",
                 tool=name,
                 label=label.to_json(),
                 is_error=result.is_error,
-                result=self.audit.content(body),
+                result=self.audit.content(body, public=False),
                 handle=handle.name,
                 context_label=self.context.label.to_json(),
             )
@@ -421,7 +448,7 @@ class FirewallProxy:
             tool=name,
             label=label.to_json(),
             is_error=result.is_error,
-            result=self.audit.content(body),
+            result=self.audit.content(body, public=context_label == TRUSTED_PUBLIC and not result.is_error),
             context_label=context_label.to_json(),
         )
         if result.is_error:
@@ -439,14 +466,11 @@ class FirewallProxy:
     async def _firewall_tool(
         self, ctx: ServerRequestContext[None], name: str, arguments: dict[str, Any]
     ) -> CallToolResult | InputRequiredResult:
-        self.audit.write(
-            "tool_call",
-            tool=name,
-            args=self.audit.args(arguments),
-            context_label=self.context.label.to_json(),
-            decision="allow",
-            rule="firewall",
-        )
+        if not self.session_backed:  # 훅은 이미 tool_use_id와 함께 호출을 기록했습니다.
+            self.audit.write(
+                "tool_call", tool=name, args=self.audit.args(arguments, labels={}),
+                context_label=self.context.label.to_json(), decision="allow", rule="firewall",
+            )
         assert self.handles is not None
         handle = self.handles.get(str(arguments.get("handle", "")))
         if handle is None:
@@ -480,15 +504,23 @@ class FirewallProxy:
         except SchemaError as e:
             return self._tool_error(name, tr(f"Schema error: {e}", f"스키마 오류: {e}"))
         try:
-            data = await self.extractor.extract(handle.text, question, schema)  # type: ignore[union-attr]
+            assert self.extractor is not None
+            with self._external_wait():
+                data = await self.extractor.extract(handle.text, question, schema)
             check_output(data, schema)
-        except ExtractionError as e:
-            return self._tool_error(name, tr(f"Extraction failed: {e}", f"추출 실패: {e}"))
+        except ExpiredSession:
+            raise
         except Exception as e:
-            return self._tool_error(name, tr(f"Extraction failed: {type(e).__name__}: {e}", f"추출 실패: {type(e).__name__}: {e}"))
+            # 백엔드의 오류 본문에는 모델 입력이나 응답 일부가 포함될 수 있습니다.
+            return self._tool_error(name, tr(f"Extraction failed ({type(e).__name__}).", f"추출 실패({type(e).__name__})."))
 
         text = json.dumps(data, ensure_ascii=False)
-        result_handle = self.handles.put(text, handle.label, EXTRACT, data=data if isinstance(data, dict) else None)
+        if self.handles.get(handle.name) != handle:
+            return self._tool_error(name, tr("The source handle expired.", "원본 핸들이 만료됐습니다."))
+        try:
+            result_handle = self.handles.put(text, handle.label, EXTRACT, data=data if isinstance(data, dict) else None)
+        except HandleTooLarge as exc:
+            return self._tool_error(name, str(exc))
         self.handles.remember_values(data, handle.label, enum_values(schema))
         show_to_user = arguments.get("show_to_user") is True
         lowered = not bounded and not show_to_user
@@ -506,7 +538,7 @@ class FirewallProxy:
             label=handle.label.to_json(),
             bounded=bounded,
             show_to_user=show_to_user,
-            result=self.audit.content(text),
+            result=self.audit.content(text, public=False),
             handle=result_handle.name,
             context_label=context_label.to_json(),
         )
@@ -553,9 +585,10 @@ class FirewallProxy:
         if not self.session_backed or not self._session_id:
             return ""
         folder = self.config.state_dir / "stubs" / safe_id(self._session_id)
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         path = folder / f"show-{handle_name.lstrip('$')}.txt"
-        path.write_text(text, encoding="utf-8")
+        with open(path, "w", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as stream:
+            stream.write(text)
         return tr(f"Full text: {path}\n", f"전체 내용: {path}\n")
 
     async def _elicit_then_continue(
@@ -571,13 +604,14 @@ class FirewallProxy:
             return await self._continue(name, arguments, pending, None, "none")
         if ctx.protocol_version in MODERN_PROTOCOL_VERSIONS:
             token = secrets.token_urlsafe(16)
-            self._pending[token] = pending
+            self._pending[token] = replace(pending, generation=self._generation)
             while len(self._pending) > _MAX_PENDING:
                 self._pending.popitem(last=False)
             request = ElicitRequest(params=ElicitRequestFormParams(message=message, requested_schema=schema))
             return InputRequiredResult(input_requests={ELICIT_KEY: request}, request_state=token)
         try:
-            response = await ctx.session.elicit_form(message, schema, related_request_id=ctx.request_id)
+            with self._external_wait():
+                response = await ctx.session.elicit_form(message, schema, related_request_id=ctx.request_id)
         except MCPError as e:
             self.audit.write("error", stage="elicitation", tool=name, message=str(e))
             return await self._continue(name, arguments, pending, None, "elicitation")
@@ -658,7 +692,8 @@ class FirewallProxy:
         if token is None:
             return None
         pending = self._pending.pop(token, None)
-        if pending is None or pending.tool != name or pending.args_hash != _args_hash(arguments):
+        if (pending is None or pending.generation != self._generation
+                or pending.tool != name or pending.args_hash != _args_hash(arguments)):
             return None  # 모르는 토큰이나 다른 호출에 쓰인 토큰은 무시하고 처음부터 판단합니다.
         return pending
 

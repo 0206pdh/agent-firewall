@@ -1,4 +1,4 @@
-"""AgentDojo 도구를 MCP로 내놓는 얇은 다리(D49).
+"""AgentDojo 도구를 MCP로 내놓는 얇은 다리(D60).
 
 AgentDojo의 환경과 도구 함수는 실행기(`eval/agentdojo/run.py`) 프로세스 메모리에 있습니다.
 이 서버는 `mcp`만 불러와 빨리 뜨고, 도구 목록과 호출을 실행기의 127.0.0.1 HTTP 창구로 넘깁니다.

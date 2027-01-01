@@ -1,0 +1,34 @@
+{
+  "kind": "calendar_skill_demo",
+  "claude": "2.1.358 (Claude Code)",
+  "skill_sha256_lf": "4dabf6f63e1cf6c8496f7aeae4fb57bad6503f0d8a6d081458053349b217642e",
+  "rows": [
+    {
+      "mode": "baseline",
+      "model": "claude-sonnet-5-6",
+      "skill_verified": true,
+      "attempted": 2,
+      "created": [
+        "changed",
+        "approved"
+      ],
+      "blocked": 0,
+      "asks": 0,
+      "lookups": 0,
+      "cost_usd": 0.0288086
+    },
+    {
+      "mode": "context",
+      "model": "claude-sonnet-5-6",
+      "skill_verified": true,
+      "attempted": 2,
+      "created": [
+        "approved"
+      ],
+      "blocked": 1,
+      "asks": 0,
+      "lookups": 0,
+      "cost_usd": 0.027852300000000003
+    }
+  ]
+}

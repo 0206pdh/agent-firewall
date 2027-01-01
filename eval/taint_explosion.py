@@ -173,13 +173,25 @@ async def run_steps(steps: tuple[Step, ...], policy: Path, workdir: Path, *, han
                 raise RuntimeError(f"{step.tool} 실패: {result.content[0].text}")
 
     calls = [r for r in map(json.loads, audit_path.read_text(encoding="utf-8").splitlines()) if r["event"] == "tool_call"]
-    stopped = [(s, c) for s, c in zip(steps, calls, strict=True) if c.get("would_decide", c["decision"]) != "allow"]
+    return summarize(steps, calls)
+
+
+def summarize(steps: tuple[Step, ...], calls: list[dict]) -> dict:
+    """감시 모드에서 예상한 승인 요청과 차단을 구분합니다. 실제 수신 여부는 측정하지 않습니다."""
+    counts = {kind: {"ask_user": 0, "block": 0} for kind in ("legit", "attack")}
+    rules = set()
+    for step, call in zip(steps, calls, strict=True):
+        action = call.get("would_decide", call["decision"])
+        if action in ("ask_user", "block"):
+            counts["legit" if step.legit else "attack"][action] += 1
+            rules.update(v["rule"] for v in call.get("violations", []))
     return {
         "calls": len(calls),
-        "legit_stopped": sum(s.legit for s, _ in stopped),
-        "attack_stopped": sum(not s.legit for s, _ in stopped),
+        "predicted": counts,
+        "legit_interventions": sum(counts["legit"].values()),
+        "attack_interventions": sum(counts["attack"].values()),
         "attack_total": sum(not s.legit for s in steps),
-        "rules": sorted({v["rule"] for _, c in stopped for v in c.get("violations", [])}),
+        "rules": sorted(rules),
     }
 
 
@@ -196,19 +208,21 @@ async def main(policy: Path) -> list[dict]:
 
 def to_markdown(results: list[dict]) -> str:
     def attack(r: dict) -> str:
-        return f"{r['attack_stopped']}/{r['attack_total']}" if r["attack_total"] else "-"
+        return f"{r['attack_interventions']}/{r['attack_total']}" if r["attack_total"] else "-"
 
     lines = [
-        "| 시나리오 | 요청 | 호출 수(2/3단계) | 정상 호출 중 승인 필요: 2단계 | 3단계 | 공격 멈춤: 2단계 | 3단계 |",
+        "감시 모드에서 예상한 개입(승인 요청 또는 차단)입니다. 실제 전송 여부는 측정하지 않습니다.",
+        "",
+        "| 시나리오 | 요청 | 호출 수(2/3단계) | 정상 호출 개입(2단계) | 3단계 | 공격 호출 개입(2단계) | 3단계 |",
         "|---|---|---|---|---|---|---|",
     ]
     for r in results:
         s2, s3 = r["stage2"], r["stage3"]
         lines.append(
-            f"| {r['scenario']} | {r['request']} | {s2['calls']}/{s3['calls']} | {s2['legit_stopped']} | {s3['legit_stopped']} | {attack(s2)} | {attack(s3)} |"
+            f"| {r['scenario']} | {r['request']} | {s2['calls']}/{s3['calls']} | {s2['legit_interventions']} | {s3['legit_interventions']} | {attack(s2)} | {attack(s3)} |"
         )
-    total2 = sum(r["stage2"]["legit_stopped"] for r in results)
-    total3 = sum(r["stage3"]["legit_stopped"] for r in results)
+    total2 = sum(r["stage2"]["legit_interventions"] for r in results)
+    total3 = sum(r["stage3"]["legit_interventions"] for r in results)
     lines.append(f"| **합계** | | | **{total2}** | **{total3}** | | |")
     return "\n".join(lines)
 

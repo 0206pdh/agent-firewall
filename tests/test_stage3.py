@@ -85,7 +85,7 @@ async def test_meeting_date_to_calendar_without_approval(handles_config_path):
     # 맥락 무결성은 trusted 유지, 비공개 메일에서 값을 봤으므로 readers는 [user](D35). 본인 초대라 허용
     assert call["arg_labels"]["attendees"] == {"integrity": "trusted", "readers": ["user"]}
     assert call["handle_refs"] == {"date": ["$h2.date"], "time": ["$h2.time"]}
-    assert call["args"]["date"] == "$h2.date"  # 로그에는 치환 전 값
+    assert call["args"]["date"] == {"len": len("$h2.date")}  # 식별자는 handle_refs에만 남김
 
 
 async def test_reply_after_reading_needs_no_approval(handles_config_path):

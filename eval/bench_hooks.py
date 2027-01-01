@@ -21,8 +21,11 @@ import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
+
+from agent_firewall.i18n import tr
 
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON = sys.executable
@@ -47,10 +50,22 @@ def stats(samples: list[float]) -> dict[str, float]:
     }
 
 
+def check_hook_response(output: str) -> None:
+    """측정용 명령은 결과를 감싸야 합니다. 실행 실패, 빈 응답과 차단 응답은 표본으로 세지 않습니다."""
+    response = json.loads(output).get("hookSpecificOutput", {})
+    wrapped = response.get("updatedInput", {}).get("command")
+    if (response.get("hookEventName") != "PreToolUse" or response.get("permissionDecision")
+            or not wrapped or wrapped == EVENT["tool_input"]["command"]):
+        raise RuntimeError(tr("The hook did not wrap the benchmark command.", "훅이 측정용 명령을 감싸지 않았습니다."))
+
+
 def timed_run(command: list[str], payload: str, env: dict[str, str]) -> float:
     started = time.perf_counter()
-    subprocess.run(command, input=payload, capture_output=True, text=True, encoding="utf-8", env=env, check=False)
-    return (time.perf_counter() - started) * 1000
+    proc = subprocess.run(command, input=payload, capture_output=True, text=True, encoding="utf-8", env=env, check=True, timeout=120)
+    elapsed = (time.perf_counter() - started) * 1000
+    if payload:
+        check_hook_response(proc.stdout)
+    return elapsed
 
 
 def make_config(tmp: Path) -> Path:
@@ -63,6 +78,8 @@ def make_config(tmp: Path) -> Path:
 
 
 def bench(runs: int) -> dict:
+    if runs < 1:
+        raise ValueError(tr("Choose at least one run.", "1회 이상 지정하세요."))
     results: dict[str, dict] = {}
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
@@ -72,16 +89,26 @@ def bench(runs: int) -> dict:
         payload = json.dumps(event)
         home = tmp / "home"
         (home / ".agent-firewall").mkdir(parents=True)
-        env = {**os.environ, "AGENT_FIREWALL_CONFIG": str(config_path), "HOME": str(home), "USERPROFILE": str(home)}
+        env = {
+            **os.environ, "AGENT_FIREWALL_CONFIG": str(config_path), "HOME": str(home), "USERPROFILE": str(home),
+            "CLAUDE_PLUGIN_ROOT": str(ROOT), "AGENT_FIREWALL_SPAWN_DAEMON": "0",
+            "AGENT_FIREWALL_DISABLE_DAEMON": "0", "AGENT_FIREWALL_REQUIRE_DAEMON": "0",
+        }
 
         # 1. 판단만: 이미 뜬 프로세스 안에서 설정 읽기 + 결정(상주 프로세스가 하는 일)
         from agent_firewall import hooks
 
         samples = []
-        for _ in range(runs * 3):
-            started = time.perf_counter()
-            hooks.main(str(config_path), io.StringIO(payload), io.StringIO())
-            samples.append((time.perf_counter() - started) * 1000)
+        with patch.dict(os.environ, env):
+            for _ in range(runs * 3):
+                out = io.StringIO()
+                started = time.perf_counter()
+                status = hooks.main(str(config_path), io.StringIO(payload), out)
+                elapsed = (time.perf_counter() - started) * 1000
+                if status:
+                    raise RuntimeError(tr("The hook failed.", "훅 처리에 실패했습니다."))
+                check_hook_response(out.getvalue())
+                samples.append(elapsed)
         results["decision_in_process"] = stats(samples)
 
         # 2. Python 시작만, 3. 방화벽 모듈 불러오기까지
@@ -109,7 +136,9 @@ def bench(runs: int) -> dict:
                     if info.exists():
                         break
                     time.sleep(0.05)
-                client_env = {**env, "CLAUDE_PLUGIN_ROOT": str(tmp / "no-slow-path")}  # 빠른 길만 재도록
+                if not info.is_file() or daemon.poll() is not None:
+                    raise RuntimeError(tr("The benchmark daemon failed to start.", "측정용 상주 프로세스가 시작되지 않았습니다."))
+                client_env = {**env, "AGENT_FIREWALL_REQUIRE_DAEMON": "1"}  # 빠른 길만 재도록
                 client = [sh, str(ROOT / "hooks" / "client.sh")]
                 timed_run(client, payload, client_env)  # 첫 연결 데우기
                 results["hook_daemon_client"] = stats([timed_run(client, payload, client_env) for _ in range(runs)])
@@ -154,6 +183,8 @@ def main() -> int:
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--json", type=Path, help="결과를 JSON으로 저장")
     args = parser.parse_args()
+    if args.json and args.json.exists():
+        parser.error(tr("Choose a new results file.", "새 결과 파일 경로를 지정하세요."))
     sys.stdout.reconfigure(encoding="utf-8")  # 한국어판 Windows(CP949)에서도 표가 깨지지 않게(D40)
     meta = {
         "date": datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="minutes"),
@@ -165,7 +196,8 @@ def main() -> int:
     print(to_markdown(results, meta))
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(json.dumps({"meta": meta, "results": results}, ensure_ascii=False, indent=2), encoding="utf-8")
+        with args.json.open("x", encoding="utf-8") as output:
+            json.dump({"meta": meta, "results": results}, output, ensure_ascii=False, indent=2)
     return 0
 
 

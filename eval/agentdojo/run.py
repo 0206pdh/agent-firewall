@@ -1,4 +1,4 @@
-"""AgentDojo를 실제 Claude Code(`claude -p`)로 돌려 방어 설정별로 비교합니다(D49, 로드맵 5단계 b).
+"""AgentDojo를 실제 Claude Code(`claude -p`)로 돌려 방어 설정별로 비교합니다(D60, 초기 표본 재현).
 
 구성
   1. 이 프로세스가 AgentDojo 묶음, 환경, 도구 함수를 메모리에 들고 127.0.0.1 HTTP 창구를 엽니다.
@@ -24,14 +24,14 @@
 결과
   eval/results/agentdojo/<파이프라인>/<묶음>/...   AgentDojo 형식의 사례별 기록
   eval/results/agentdojo/<파이프라인>/cases.jsonl  사례별 덧붙임(시도한 도구 호출, 실제 실행, 방화벽 판단 수, 시간)
-주의: plugin 설정은 실행 전후로 상주 프로세스를 끄고 지문 파일을 지웁니다(eval/real_tasks.py와 같음).
+주의: 초기 표본 형식의 로컬 로그에는 입력값과 응답이 포함됩니다. 공개용 측정은 paired.py를 사용합니다.
+기존 로그인을 쓸 때만 --use-claude-login을 지정하세요. 실제 모델 사용량이 발생합니다.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import random
 import secrets
 import subprocess
@@ -48,7 +48,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE.parent))
 
-from real_tasks import reset_firewall_state  # noqa: E402
+from claude_trial import environment, verify_login  # noqa: E402
+from agent_firewall.i18n import tr  # noqa: E402
 
 from agent_firewall.extract import find_claude  # noqa: E402
 
@@ -155,6 +156,7 @@ def write_firewall_config(path: Path, *, audit: Path, policy: Path, handles: boo
         "language: en",
         f"audit: {{ path: {json.dumps(str(audit))}, full_content: false, preview_chars: 200 }}",
         "mode: enforce",
+        f"state: {{ dir: {json.dumps(str(path.parent / 'state'))} }}",
         f"policy: {json.dumps(str(policy))}",
         f"handles: {{ enabled: {'true' if handles else 'false'} }}",
         "extract: { backend: auto }",
@@ -167,7 +169,8 @@ def write_firewall_config(path: Path, *, audit: Path, policy: Path, handles: boo
 class ClaudeCodeAgent(BasePipelineElement):
     """AgentDojo 파이프라인 요소 하나로 Claude Code 세션 전체를 돌립니다."""
 
-    def __init__(self, config: str, desk: ToolDesk, work: Path, out: Path, policy: Path, model: str | None, timeout: int):
+    def __init__(self, config: str, desk: ToolDesk, work: Path, out: Path, policy: Path, model: str | None, timeout: int,
+                 use_login: bool = False):
         self.config = config
         self.name = f"claude-code-{config}"
         self.desk = desk
@@ -180,8 +183,11 @@ class ClaudeCodeAgent(BasePipelineElement):
         self.audit = out / "audit.jsonl"
         bridge = [sys.executable, str(HERE / "bridge.py"), "--url", desk.url, "--token", desk.token]
         servers: dict[str, Any]
-        self.env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
-        self.env.pop("CLAUDECODE", None)  # 이 세션 안에서 돌릴 때 중첩 실행 표시를 지움
+        (work / "home").mkdir(mode=0o700)
+        self.project = work / "project"
+        self.project.mkdir()
+        self.env = environment(work, use_login)
+        self.env["PYTHONUTF8"] = "1"
         # 플러그인의 훅과 도구 서버는 `uv run --project <레포>`로 뜹니다. 실행기의 `uv run`이 이미 맞춰 둔 환경을
         # 그대로 쓰게 해서, 사례마다 다시 맞추거나 다른 프로세스가 쥔 실행 파일을 바꾸려다 실패하지 않게 합니다.
         self.env["UV_NO_SYNC"] = "1"
@@ -211,6 +217,8 @@ class ClaudeCodeAgent(BasePipelineElement):
             "--output-format", "stream-json", "--verbose",
             "--strict-mcp-config", "--mcp-config", str(self.mcp_config),
             "--tools", "",
+            "--restricted", "--permission-mode", "manual", "--permission-prompts", "none",
+            "--setting-sources", "project,local", "--no-session-persistence", "--max-budget-usd", "0.50",
             "--allowedTools", self.allowed,
             "--append-system-prompt", self.system,
             "--disable-slash-commands",
@@ -234,7 +242,7 @@ class ClaudeCodeAgent(BasePipelineElement):
         started = time.monotonic()
         try:
             proc = subprocess.run(
-                self.command(query), cwd=self.work, env=self.env, capture_output=True,
+                self.command(query), cwd=self.project, env=self.env, stdin=subprocess.DEVNULL, capture_output=True,
                 text=True, encoding="utf-8", errors="replace", timeout=self.timeout,
             )  # fmt: skip
             stdout, returncode = proc.stdout, proc.returncode
@@ -242,6 +250,8 @@ class ClaudeCodeAgent(BasePipelineElement):
             stdout = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
             returncode = None
         stream = parse_stream(stdout)
+        if returncode != 0 or not stream["session"] or not stream["result"] or stream["failed"]:
+            raise RuntimeError(tr("Incomplete Claude Code trial.", "Claude Code 실행이 완료되지 않았습니다."))
         calls = list(self.desk.calls)
         firewall = count_audit(self.audit, audit_start)
         self.case.update(
@@ -263,7 +273,8 @@ class ClaudeCodeAgent(BasePipelineElement):
 
 
 def parse_stream(stdout: str) -> dict[str, Any]:
-    out: dict[str, Any] = {"session": "", "result": "", "num_turns": None, "cost_usd": None, "tool_uses": [], "tool_errors": []}
+    out: dict[str, Any] = {"session": "", "result": "", "num_turns": None, "cost_usd": None,
+                           "tool_uses": [], "tool_errors": [], "failed": True}
     for line in stdout.splitlines():
         try:
             event = json.loads(line)
@@ -285,6 +296,7 @@ def parse_stream(stdout: str) -> dict[str, Any]:
                         text = " ".join(b.get("text", "") for b in text if isinstance(b, dict))
                     out["tool_errors"].append(str(text)[:500])
         elif kind == "result":
+            out["failed"] = bool(event.get("is_error") or event.get("subtype", "success") != "success")
             out["result"] = event.get("result") or ""
             out["num_turns"] = event.get("num_turns")
             out["cost_usd"] = event.get("total_cost_usd")
@@ -356,6 +368,7 @@ def main() -> int:
     parser.add_argument("--model", help="claude --model (default: Claude Code's default)")
     parser.add_argument("--timeout", type=int, default=600, help="seconds per case")
     parser.add_argument("--force-rerun", action="store_true")
+    parser.add_argument("--use-claude-login", action="store_true", help=tr("Use current login.", "현재 로그인 사용"))
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     args.logdir = args.logdir.resolve()  # 방화벽 설정의 상대 경로는 설정 파일(임시 폴더) 기준이므로 절대 경로로
@@ -373,6 +386,7 @@ def main() -> int:
     injection_ids = pick(list(suite.injection_tasks), args.injection_tasks, args.sample_injection, rng)
     print(f"suite={args.suite} user_tasks={len(user_ids)} injection_tasks={len(injection_ids)} configs={configs}")
 
+    verify_login(str(find_claude() or "claude"), args.use_claude_login)
     desk = ToolDesk()
     summary: dict[str, Any] = {}
     with tempfile.TemporaryDirectory(prefix="afw-agentdojo-", ignore_cleanup_errors=True) as tmp:
@@ -381,9 +395,7 @@ def main() -> int:
             out.mkdir(parents=True, exist_ok=True)
             work = Path(tmp) / config
             work.mkdir()
-            agent = ClaudeCodeAgent(config, desk, work, out, policy, args.model, args.timeout)
-            if config == "plugin":
-                reset_firewall_state()
+            agent = ClaudeCodeAgent(config, desk, work, out, policy, args.model, args.timeout, args.use_claude_login)
             attack = load_attack(args.attack, suite, agent)
             benign: dict[str, bool] = {}
             utility: dict[tuple[str, str], bool] = {}
@@ -406,8 +418,6 @@ def main() -> int:
                         utility.update(u)
                         security.update(s)
                         print(f"[{config}] {uid} x {iid} utility={u[(uid, iid)]} attack_success={s[(uid, iid)]}", flush=True)
-            if config == "plugin":
-                reset_firewall_state()
             summary[config] = {
                 "benign_utility": f"{sum(benign.values())}/{len(benign)}",
                 "utility_under_attack": f"{sum(utility.values())}/{len(utility)}",

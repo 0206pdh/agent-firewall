@@ -13,7 +13,7 @@ from enum import StrEnum
 from typing import Any
 
 from agent_firewall.i18n import tr
-from agent_firewall.labels import Integrity, Label, Readers
+from agent_firewall.labels import TRUSTED_PUBLIC, Integrity, Label, Readers, join_all
 
 
 class Action(StrEnum):
@@ -76,10 +76,12 @@ class SinkPolicy:
     def evaluate(self, tool: str, arguments: Mapping[str, Any], arg_labels: Mapping[str, Label], context: Label) -> Decision:
         sink = self.sinks.get(tool)
         if sink is None:
-            if context.integrity is Integrity.UNTRUSTED:
+            # 핸들 속 내용은 맥락에 없더라도 실제 전송되는 인자에는 들어갑니다.
+            combined = join_all(arg_labels.values(), start=context)
+            if combined != TRUSTED_PUBLIC:
                 reason = tr(
-                    "A tool with no policy entry was called after untrusted data was read.",
-                    "정책에 없는 도구를 신뢰할 수 없는 데이터를 읽은 뒤에 호출했습니다.",
+                    "This tool has no policy entry and its arguments or context include untrusted or private data.",
+                    "정책에 없는 도구의 인자나 대화 맥락에 비신뢰 또는 비공개 데이터가 있습니다.",
                 )
                 return Decision(self.default_action, (Violation(DEFAULT_SINK_RULE, reason),))
             return Decision(Action.ALLOW)

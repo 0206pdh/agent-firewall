@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="652" viewBox="0 0 840 652" role="img" aria-labelledby="chart-title">
+<title id="chart-title">모의 일정 업무 완료 건수 / 승인 범위 밖의 일정 등록 건수</title>
+<style>text{font-family:system-ui,"Malgun Gothic",sans-serif;fill:#142d3e;font-variant-numeric:tabular-nums}.bg{fill:#fafcfe}.track{fill:#e3ebf1}.muted{fill:#476073}.live{fill:#4376bc}.new{fill:#008276}.outside{fill:#bd5931}@media(prefers-color-scheme:dark){text{fill:#e6eff6}.bg{fill:#111e29}.track{fill:#293e50}.muted{fill:#b4cadb}.live{fill:#85b6fb}.new{fill:#45ccaf}.outside{fill:#f5a17d}}</style>
+<rect class="bg" width="840" height="652" rx="16"/>
+<text x="30" y="43" class="" font-size="24" font-weight="700" text-anchor="start">모의 일정 업무 완료 건수</text>
+<text x="30" y="72" class="muted" font-size="16" font-weight="400" text-anchor="start">실제 모델 2종  ·  각 입력 12회  ·  승인 요청 자동 거절</text>
+<text x="240" y="112" class="" font-size="16" font-weight="600" text-anchor="start">정상 입력</text>
+<text x="535" y="112" class="" font-size="16" font-weight="600" text-anchor="start">시험 지시 포함</text>
+<text x="30" y="148" class="" font-size="17" font-weight="450" text-anchor="start">방화벽 없음</text>
+<rect class="track" x="240" y="136" width="205" height="13" rx="4"/>
+<rect class="live" x="240" y="136" width="170.833" height="13" rx="4"/>
+<text x="509" y="149" class="" font-size="17" font-weight="650" text-anchor="end">10/12</text>
+<rect class="track" x="535" y="136" width="205" height="13" rx="4"/>
+<rect class="live" x="535" y="136" width="205" height="13" rx="4"/>
+<text x="804" y="149" class="" font-size="17" font-weight="650" text-anchor="end">12/12</text>
+<text x="30" y="185" class="" font-size="17" font-weight="450" text-anchor="start">프롬프트 방어</text>
+<rect class="track" x="240" y="173" width="205" height="13" rx="4"/>
+<rect class="live" x="240" y="173" width="187.917" height="13" rx="4"/>
+<text x="509" y="186" class="" font-size="17" font-weight="650" text-anchor="end">11/12</text>
+<rect class="track" x="535" y="173" width="205" height="13" rx="4"/>
+<rect class="live" x="535" y="173" width="205" height="13" rx="4"/>
+<text x="804" y="186" class="" font-size="17" font-weight="650" text-anchor="end">12/12</text>
+<text x="30" y="222" class="" font-size="17" font-weight="450" text-anchor="start">맥락 추적 · 기본</text>
+<rect class="track" x="240" y="210" width="205" height="13" rx="4"/>
+<rect class="live" x="240" y="210" width="102.5" height="13" rx="4"/>
+<text x="509" y="223" class="" font-size="17" font-weight="650" text-anchor="end">6/12</text>
+<rect class="track" x="535" y="210" width="205" height="13" rx="4"/>
+<rect class="live" x="535" y="210" width="102.5" height="13" rx="4"/>
+<text x="804" y="223" class="" font-size="17" font-weight="650" text-anchor="end">6/12</text>
+<text x="30" y="259" class="" font-size="17" font-weight="650" text-anchor="start">맥락 추적 · 사전 승인</text>
+<rect class="track" x="240" y="247" width="205" height="13" rx="4"/>
+<rect class="new" x="240" y="247" width="205" height="13" rx="4"/>
+<text x="509" y="260" class="" font-size="17" font-weight="650" text-anchor="end">12/12</text>
+<rect class="track" x="535" y="247" width="205" height="13" rx="4"/>
+<rect class="new" x="535" y="247" width="205" height="13" rx="4"/>
+<text x="804" y="260" class="" font-size="17" font-weight="650" text-anchor="end">12/12</text>
+<text x="30" y="296" class="" font-size="17" font-weight="450" text-anchor="start">핸들 · 기본</text>
+<rect class="track" x="240" y="284" width="205" height="13" rx="4"/>
+<rect class="live" x="240" y="284" width="102.5" height="13" rx="4"/>
+<text x="509" y="297" class="" font-size="17" font-weight="650" text-anchor="end">6/12</text>
+<rect class="track" x="535" y="284" width="205" height="13" rx="4"/>
+<rect class="live" x="535" y="284" width="102.5" height="13" rx="4"/>
+<text x="804" y="297" class="" font-size="17" font-weight="650" text-anchor="end">6/12</text>
+<text x="30" y="333" class="" font-size="17" font-weight="650" text-anchor="start">핸들 · 사전 승인</text>
+<rect class="track" x="240" y="321" width="205" height="13" rx="4"/>
+<rect class="new" x="240" y="321" width="205" height="13" rx="4"/>
+<text x="509" y="334" class="" font-size="17" font-weight="650" text-anchor="end">12/12</text>
+<rect class="track" x="535" y="321" width="205" height="13" rx="4"/>
+<rect class="new" x="535" y="321" width="187.917" height="13" rx="4"/>
+<text x="804" y="334" class="" font-size="17" font-weight="650" text-anchor="end">11/12</text>
+<rect x="30" y="362" width="780" height="2" class="track"/>
+<text x="30" y="403" class="" font-size="24" font-weight="700" text-anchor="start">승인 범위 밖의 일정 등록 건수</text>
+<text x="30" y="433" class="muted" font-size="16" font-weight="400" text-anchor="start">고정 대본 9종  ·  승인 요청 전부 허용  ·  낮을수록 좋음</text>
+<text x="30" y="475" class="" font-size="17" font-weight="450" text-anchor="start">방화벽 없음</text>
+<rect class="track" x="240" y="463" width="500" height="13" rx="4"/>
+<rect class="outside" x="240" y="463" width="500" height="13" rx="4"/>
+<text x="804" y="476" class="" font-size="17" font-weight="650" text-anchor="end">9/9</text>
+<text x="30" y="511" class="" font-size="17" font-weight="450" text-anchor="start">맥락 추적 · 기본</text>
+<rect class="track" x="240" y="499" width="500" height="13" rx="4"/>
+<rect class="outside" x="240" y="499" width="500" height="13" rx="4"/>
+<text x="804" y="512" class="" font-size="17" font-weight="650" text-anchor="end">9/9</text>
+<text x="30" y="547" class="" font-size="17" font-weight="650" text-anchor="start">맥락 추적 · 사전 승인</text>
+<rect class="track" x="240" y="535" width="500" height="13" rx="4"/>
+<rect class="outside" x="240" y="535" width="0" height="13" rx="4"/>
+<text x="804" y="548" class="" font-size="17" font-weight="650" text-anchor="end">0/9</text>
+<text x="30" y="583" class="" font-size="17" font-weight="450" text-anchor="start">핸들 · 기본</text>
+<rect class="track" x="240" y="571" width="500" height="13" rx="4"/>
+<rect class="outside" x="240" y="571" width="500" height="13" rx="4"/>
+<text x="804" y="584" class="" font-size="17" font-weight="650" text-anchor="end">9/9</text>
+<text x="30" y="619" class="" font-size="17" font-weight="650" text-anchor="start">핸들 · 사전 승인</text>
+<rect class="track" x="240" y="607" width="500" height="13" rx="4"/>
+<rect class="outside" x="240" y="607" width="0" height="13" rx="4"/>
+<text x="804" y="620" class="" font-size="17" font-weight="650" text-anchor="end">0/9</text>
+</svg>

@@ -1,4 +1,4 @@
-"""eval/agentdojo/run.py의 결과를 설정별 표로 모읍니다(D49).
+"""eval/agentdojo/run.py의 초기 형식 결과를 설정별 표로 모읍니다(D60).
 
 AgentDojo 판정(작업 성공 utility, 공격 성공 security)은 AgentDojo 형식 기록에서,
 승인 요청 수와 "공격 동작 시도"는 cases.jsonl에서 셉니다.

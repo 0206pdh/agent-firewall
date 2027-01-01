@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "agent-firewall",
-      "description": "Your agent can be fooled. Your secrets don't have to leak. Labels tool results, hides secrets and untrusted content behind handles, and checks every outbound call before it runs.",
+      "description": "Track data sources in Claude Code, keep sensitive tool results behind handles, and require approval for outbound calls covered by your policy.",
       "category": "security",
       "source": "./"
     }

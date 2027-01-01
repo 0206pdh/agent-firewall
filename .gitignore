@@ -10,6 +10,9 @@ wheels/
 .venv
 audit*.jsonl
 
+# 초기 은행 평가의 원본에는 세션 ID, 도구 인자와 모델 응답이 포함됩니다.
+/eval/results/agentdojo/
+
 
 # Personal study notes (kept locally, not on GitHub)
 docs/07_공부노트.md

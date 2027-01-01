@@ -1,18 +1,21 @@
 """감사 로그 (JSON Lines).
 
 한 줄에 사건 하나. 모든 줄에 `ts`(KST), `session`, `seq`, `event`가 붙습니다(설계 5절).
-결과 본문과 긴 인자 값은 기본으로 해시와 앞부분만 남깁니다(05_결정기록 D5, D9).
+기본적으로 결과와 인자의 길이만 남깁니다. 공개 데이터 미리보기와 전체 기록은 명시적으로 켜야 합니다.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import IO, Any
+
 from agent_firewall.i18n import tr
+from agent_firewall.labels import Label, TRUSTED_PUBLIC
 
 KST = timezone(timedelta(hours=9))
 
@@ -23,7 +26,7 @@ EVENTS = frozenset(
 
 class AuditLog:
     def __init__(
-        self, path: Path, *, full_content: bool = False, preview_chars: int = 200, session: str | None = None, seq: int = 0
+        self, path: Path, *, full_content: bool = False, preview_chars: int = 0, session: str | None = None, seq: int = 0
     ):
         self.path = path
         self.full_content = full_content
@@ -34,7 +37,7 @@ class AuditLog:
 
     def open(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = self.path.open("a", encoding="utf-8")
+        self._file = open(self.path, "a", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600))
 
     def close(self) -> None:
         if self._file is not None:
@@ -62,6 +65,14 @@ class AuditLog:
             raise ValueError(tr(f"Unknown event type: {event}", f"알 수 없는 사건 종류: {event}"))
         if self._file is None:
             raise RuntimeError(tr("The audit log is not open.", "감사 로그가 열려 있지 않습니다."))
+        if not self.full_content:
+            # 오류 원문과 수신자도 도구가 반환하거나 핸들에서 치환한 값일 수 있습니다.
+            if event == "error" and "message" in fields:
+                fields.pop("message")
+            if "violations" in fields:
+                fields["violations"] = [
+                    {k: v for k, v in violation.items() if k != "identity"} for violation in fields["violations"]
+                ]
         self._seq += 1
         record = {
             "ts": datetime.now(KST).isoformat(timespec="seconds"),
@@ -74,20 +85,25 @@ class AuditLog:
         self._file.flush()
         return record
 
-    def content(self, text: str) -> str | dict[str, Any]:
-        """결과 본문. full_content가 아니면 요약."""
+    def content(self, text: str, *, public: bool = True) -> str | dict[str, Any]:
+        """미리보기를 켜 둔 기존 설정에서도 비공개 결과는 원문이나 해시를 남기지 않습니다."""
         if self.full_content:
             return text
+        if not public or not self.preview_chars:
+            return {"len": len(text)}
         return summarize(text, self.preview_chars)
 
-    def args(self, arguments: dict[str, Any]) -> dict[str, Any]:
-        """최상위 인자마다 JSON 길이가 preview_chars를 넘으면 요약(D9)."""
+    def args(self, arguments: dict[str, Any], *, labels: dict[str, Label] | None = None) -> dict[str, Any]:
+        """라벨이 있는 호출에서 미리보기는 신뢰할 수 있는 공개 인자에만 적용합니다."""
         if self.full_content:
             return dict(arguments)
         result: dict[str, Any] = {}
         for name, value in arguments.items():
             serialized = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
-            result[name] = value if len(serialized) <= self.preview_chars else summarize(serialized, self.preview_chars)
+            if not self.preview_chars or (labels is not None and labels.get(name) != TRUSTED_PUBLIC):
+                result[name] = {"len": len(serialized)}
+            else:
+                result[name] = value if len(serialized) <= self.preview_chars else summarize(serialized, self.preview_chars)
         return result
 
 
