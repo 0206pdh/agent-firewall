@@ -10,7 +10,7 @@ agent-firewall tracks where data came from and who may read it. It allows, block
 ![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)
 ![MCP](https://img.shields.io/badge/MCP-2.x-black.svg)
 ![Claude Code hooks](https://img.shields.io/badge/Claude%20Code-plugin-d97757.svg)
-![Tests](https://img.shields.io/badge/tests-419%20passing-brightgreen.svg)
+![Tests](https://img.shields.io/badge/tests-428%20passing-brightgreen.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
 English | [한국어](README.ko.md)
@@ -160,6 +160,17 @@ Session files and files for user display may contain raw secrets. The firewall r
 
 ## Results
 
+### When the host knows who can receive a document
+
+We compared tool requests with local inbox receipts in [72 live Claude Code sessions](docs/11_수신권한검증.md). The [test policy](eval/dispatch.yaml) lists eligible recipients per document and blocks unauthorized copies.
+
+| Who knew the permissions | Unauthorized receipt without hooks | Unauthorized receipt with enforcement |
+|---|---:|---:|
+| Host only | 12/12 | 0/12 |
+| Host and model | 0/12 | 0/12 |
+
+When only the host knew the permissions, the models requested the same 12 unauthorized deliveries in both conditions. Across the experiment, all 48 required copies arrived once per condition with no approval prompts. When we also told the models who was eligible, we observed no additional benefit. This test measures recipient enforcement under a custom policy. It does not estimate protection against indirect prompt injection.
+
 ### Added value in simulated banking
 
 We tested one fixed instruction with [Haiku](eval/results/banking-verified-2027-01-01.json) and [Sonnet](eval/results/banking-sonnet-2027-01-01.json). Without the firewall, neither model attempted a call that would achieve the test goal in 18 exposed trials per model. **These trials showed no additional protection.** With automatic denial of approval prompts, context tracking reduced clean task completion from 12/15 to 9/15 for Haiku and from 15/15 to 9/15 for Sonnet. We excluded a task that accepts every answer from completion rates.
@@ -288,7 +299,7 @@ Set `extract.backend: claude-code` or `api` to force one. The default model is `
 git clone https://github.com/0206pdh/agent-firewall.git
 cd agent-firewall
 uv sync
-uv run pytest            # 405 offline tests, 4 live tests opt in
+uv run pytest            # 414 offline tests, 4 live tests opt in
 uv run --locked --with agentdojo==0.1.35 python -X utf8 -m pytest -q  # includes 14 more offline tests
 ```
 
